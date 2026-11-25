@@ -1,0 +1,12 @@
+# PhoneHarbor runtime (tested with Python 3.13 on macOS 26, Apple silicon)
+pymobiledevice3==11.63.1      # talks to the iPhone (GPL-3.0: PhoneHarbor must stay GPL if shared)
+iphone_backup_decrypt==0.11.2 # opens encrypted iPhone backups
+pywebview==6.2.1              # the app window (Cocoa/WebKit on macOS, WebView2 on Windows)
+fastapi                       # local server (also pulled in by pymobiledevice3)
+uvicorn
+pyobjc-framework-Quartz; sys_platform == "darwin"   # PDF making on macOS
+Pillow                        # app icon drawing (tools/build_app.py)
+
+# development and packaging
+pytest
+pyinstaller>=6.11

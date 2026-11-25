@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ph-token" content="__PH_TOKEN__">
+<meta name="ph-demo" content="__PH_DEMO__">
+<title>PhoneHarbor</title>
+<link rel="icon" href="/static/icon.png">
+<link rel="stylesheet" href="/static/app.css?v=__PH_VERSION__">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><img src="/static/icon.png" alt=""><span>PhoneHarbor</span></div>
+    <div id="device-card" class="device-card"></div>
+    <nav id="nav">
+      <a data-page="overview" class="active"><span class="ico" data-icon="overview"></span>Overview</a>
+      <a data-page="backups"><span class="ico" data-icon="backups"></span>Backups</a>
+      <a data-page="photos"><span class="ico" data-icon="photos"></span>Photos</a>
+      <a data-page="apps"><span class="ico" data-icon="apps"></span>Apps</a>
+      <a data-page="messages"><span class="ico" data-icon="messages"></span>Messages</a>
+      <a data-page="whatsapp"><span class="ico" data-icon="whatsapp"></span>WhatsApp</a>
+      <a data-page="contacts"><span class="ico" data-icon="contacts"></span>Contacts</a>
+      <a data-page="data"><span class="ico" data-icon="data"></span>Your data</a>
+      <a data-page="media"><span class="ico" data-icon="media"></span>Music &amp; Books</a>
+      <a data-page="transfer"><span class="ico" data-icon="transfer"></span>Transfer</a>
+      <a data-page="convert"><span class="ico" data-icon="convert"></span>Converter</a>
+    </nav>
+    <div class="side-foot">
+      <span id="demo-badge" class="badge demo" hidden>Demo mode · sample data</span>
+      <span class="muted small">Private: everything stays on this Mac.</span>
+    </div>
+  </aside>
+  <main id="main" class="main" tabindex="-1"></main>
+</div>
+<div id="jobs" class="jobs" aria-live="polite"></div>
+<div id="modal" class="modal" hidden></div>
+<script src="/static/icons.js?v=__PH_VERSION__"></script>
+<script src="/static/app.js?v=__PH_VERSION__"></script>
+</body>
+</html>

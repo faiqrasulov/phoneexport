@@ -1,0 +1,84 @@
+# PhoneHarbor
+
+A private iPhone manager for macOS: back up, copy photos, see apps, and export Messages and
+WhatsApp chats. Everything stays on this Mac; nothing is sent anywhere.
+
+Open **/Applications/PhoneHarbor.app**, plug in the iPhone, unlock it, tap **Trust**.
+
+## What it does now
+
+- **Overview**: a phone check-up (battery health, free storage, last backup) with the one action that fixes each.
+- **Backups**: full backups in Apple's own format (Finder can restore them), saved in
+  `~/Library/Application Support/PhoneHarbor/Backups`. Lists Finder's backups too (needs Full Disk Access).
+- **Photos**: copy photos and videos to the Mac with their original dates; optional HEIC→JPEG; Live Photo motion kept.
+- **Apps**: every installed app with app and data sizes, biggest first.
+- **Messages** and **WhatsApp / WhatsApp Business**: read chats from a backup, export them as web pages (with
+  photos) and CSV. Encrypted backups ask for the backup password, which is used once and never saved.
+- **Your data**: contacts (.vcf), call history, notes, voicemail and Voice Memos (play them in the app), calendar (.ics),
+  Safari history and bookmarks; Expert mode to browse every file in a backup; **Export everything** makes one
+  "iPhone archive" folder with a home page.
+- **More from backups**: Reminders, PDF copies of chats and data, a file viewer (settings files, databases,
+  images), recovery of deleted text, and a finder for 14 other chat apps whose raw data can be saved.
+- **App files**: copy files out of iPhone apps that share files with computers.
+- **Transfer**: move WhatsApp (or WhatsApp Business), or everything, from one iPhone/iPad to another with both connected.
+  Checks both devices first, makes a safety backup of the receiving one, and asks you to type its name.
+- **Converter**: HEIC photos → JPEG/PNG, HEVC videos → H.264 MP4. Originals are never changed.
+- **Other chat apps** (read automatically), **Places** from photos (KML/GPX), **Health/Apple Watch** (encrypted backups),
+  **storage by category**, **Music & Books** from the phone.
+- **External drives**: back up to an SSD or hard drive when the Mac is short on space. PhoneHarbor checks the space
+  first, warns about FAT32/NTFS drives, and keeps listing backups on drives that are unplugged.
+
+See [ROADMAP.md](ROADMAP.md) for everything iMazing and iCareFone do and the order it gets built.
+
+## Run from the project
+
+```bash
+python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt   # first time
+.venv/bin/python -m phoneharbor            # app window
+.venv/bin/python -m phoneharbor --demo     # sample iPhone + sample backup, no phone needed
+.venv/bin/python -m pytest -q tests        # tests (sample backups, no phone needed)
+.venv/bin/python tools/package_mac.py      # standalone dist/PhoneHarbor.app + dist/PhoneHarbor.dmg
+.venv/bin/python tools/build_app.py        # (development) a launcher app that runs this folder's code
+```
+
+The packaged app is signed ad hoc, not with an Apple Developer ID. On another Mac the first launch is
+blocked once: open System Settings › Privacy & Security and click **Open Anyway**.
+
+Windows: not supported yet. See HANDOFF.md for what is Mac-only and how a Windows version would work.
+
+## Command line
+
+```bash
+~/Projects/phoneharbor/bin/phoneharbor devices
+~/Projects/phoneharbor/bin/phoneharbor backup
+~/Projects/phoneharbor/bin/phoneharbor export --chats --pdf
+~/Projects/phoneharbor/bin/phoneharbor recover --source whatsapp
+```
+
+Run `bin/phoneharbor --help` for every command. Encrypted backups read the password from
+`PHONEHARBOR_BACKUP_PASSWORD` or ask for it (never saved).
+
+## How it works
+
+- `phoneharbor/device.py`: talks to the iPhone through macOS's `usbmuxd` using
+  [pymobiledevice3](https://github.com/doronz88/pymobiledevice3): pairing, device facts, battery
+  (`diagnostics_relay`), apps (`installation_proxy`, `springboardservices`), photos (AFC).
+- `phoneharbor/backups.py`: `mobilebackup2` backups, backup places (this Mac or external drives), space check, the backup list.
+- `phoneharbor/backupdata.py`: contacts, calls, notes, voicemail, memos, calendar, Safari readers; Expert mode; Export everything.
+- `phoneharbor/settings.py`: remembered settings (backup place).
+- `phoneharbor/expert.py`: file viewer, deleted-text recovery, other chat apps.
+- `phoneharbor/pdf.py`: HTML → A4 PDF through macOS WebKit (separate process).
+- `phoneharbor/cli.py`: the command-line tool.
+- `phoneharbor/transfer.py`: phone-to-phone transfer (checks, WhatsApp merge, restore).
+- `phoneharbor/converter.py`: photo and video converter.
+- `phoneharbor/messages.py`: reads Apple's backup format (`Manifest.db`), decrypts encrypted backups
+  (`iphone_backup_decrypt`), and the Messages and WhatsApp readers/exporters.
+- `phoneharbor/server.py`: local API on `127.0.0.1` only; every call needs a secret that changes each launch,
+  and other host names are refused.
+- `phoneharbor/static/`: the interface (plain HTML/CSS/JS) shown in a native WebKit window (pywebview); `icons.js` is PhoneHarbor's own icon set.
+- Logs: `~/Library/Logs/PhoneHarbor.log`.
+
+## Licence note
+
+pymobiledevice3 is GPL-3.0. Using PhoneHarbor yourself is fine; if you ever share or sell it,
+PhoneHarbor must be released under the GPL-3.0 as well (or the device layer replaced).

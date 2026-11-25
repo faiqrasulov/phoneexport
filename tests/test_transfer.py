@@ -1,0 +1,138 @@
+"""Phone-to-phone transfer (checks + WhatsApp merge) and the photo/video converter."""
+import asyncio
+import hashlib
+import os
+import plistlib
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+HOME = ROOT / "build" / "test-home-transfer"
+
+
+@pytest.fixture()
+def env():
+    shutil.rmtree(HOME, ignore_errors=True)
+    os.environ["PHONEHARBOR_HOME"] = str(HOME)
+    import importlib
+
+    from phoneharbor import backups, converter, demo, messages, paths, settings, transfer
+
+    importlib.reload(paths)
+    paths.ensure_dirs()
+    for m in (settings, backups, messages, transfer, converter, demo):
+        importlib.reload(m)
+    return paths, transfer, demo, messages, converter
+
+
+def _sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def test_whatsapp_merge(env):
+    paths, transfer, demo, messages, _ = env
+    src = demo.make_sample_backup(paths.BACKUPS / "src", "SRC-UDID", "Old iPhone")
+    dst = demo.make_sample_backup(paths.BACKUPS / "dst", "DST-UDID", "New iPhone")
+    demo._strip_whatsapp(dst)  # the new phone has no chats yet
+    sms_fid = hashlib.sha1(b"HomeDomain-Library/SMS/sms.db").hexdigest()
+    sms_before = _sha(dst / sms_fid[:2] / sms_fid)
+    with open(src / "Manifest.plist", "rb") as fh:
+        m = plistlib.load(fh)
+    m["Applications"] = {"net.whatsapp.WhatsApp": {"CFBundleIdentifier": "net.whatsapp.WhatsApp", "Path": "/x"}}
+    with open(src / "Manifest.plist", "wb") as fh:
+        plistlib.dump(m, fh)
+
+    r = transfer.merge_app_data(src, dst, "net.whatsapp.WhatsApp")
+    assert r["files_copied"] >= 2 and r["domains"] == ["AppDomainGroup-group.net.whatsapp.WhatsApp.shared"]
+    s = messages.open_chat_session("whatsapp", dst, None)
+    try:
+        assert [c["title"] for c in s.chats()] == ["Family 🏡", "Aysel Mammadova"]  # the old phone's chats, now in the new backup
+    finally:
+        s.close()
+    assert _sha(dst / sms_fid[:2] / sms_fid) == sms_before  # the new phone's own data is untouched
+    with open(dst / "Manifest.plist", "rb") as fh:
+        assert "net.whatsapp.WhatsApp" in plistlib.load(fh)["Applications"]
+    with open(dst / "Info.plist", "rb") as fh:
+        assert "net.whatsapp.WhatsApp" in plistlib.load(fh)["Installed Applications"]
+
+
+def test_merge_refuses_encrypted_and_missing(env):
+    paths, transfer, demo, _, _ = env
+    src = demo.make_sample_backup(paths.BACKUPS / "src", "SRC-UDID", "Old iPhone")
+    dst = demo.make_sample_backup(paths.BACKUPS / "dst", "DST-UDID", "New iPhone")
+    from phoneharbor.errors import UserFacingError
+
+    demo._strip_whatsapp(src)
+    with pytest.raises(UserFacingError, match="end-to-end encrypted"):
+        transfer.merge_app_data(src, dst, "net.whatsapp.WhatsApp")
+    with open(dst / "Manifest.plist", "rb") as fh:
+        m = plistlib.load(fh)
+    m["IsEncrypted"] = True
+    with open(dst / "Manifest.plist", "wb") as fh:
+        plistlib.dump(m, fh)
+    with pytest.raises(UserFacingError, match="Encrypted backups"):
+        transfer.merge_app_data(src, dst, "net.whatsapp.WhatsApp")
+
+
+def test_preflight(env):
+    _, transfer, demo, _, _ = env
+    d = demo.DemoDevices()
+    d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
+    ok = asyncio.run(transfer.preflight(d, demo.DEMO_UDID, demo.DEMO_UDID_2, "whatsapp"))
+    assert ok["ok"], ok["checks"]
+    assert any("Find My" in c["text"] for c in ok["checks"])
+    back = asyncio.run(transfer.preflight(d, demo.DEMO_UDID_2, demo.DEMO_UDID, "everything"))
+    assert not back["ok"] and any("older than" in c["text"] for c in back["checks"])  # 18.6 backup onto 18.5
+    from phoneharbor.errors import UserFacingError
+
+    with pytest.raises(UserFacingError):
+        asyncio.run(transfer.preflight(d, demo.DEMO_UDID, demo.DEMO_UDID, "whatsapp"))
+    demo.DEMO_PHONES[demo.DEMO_UDID_2]["product_type"] = "iPad14,1"
+    try:
+        ipad = asyncio.run(transfer.preflight(d, demo.DEMO_UDID, demo.DEMO_UDID_2, "whatsapp"))
+        assert not ipad["ok"] and any("linked device" in c["text"] for c in ipad["checks"])
+    finally:
+        demo.DEMO_PHONES[demo.DEMO_UDID_2]["product_type"] = "iPhone17,3"
+
+
+def test_demo_transfer_runs_real_merge(env):
+    paths, transfer, demo, messages, _ = env
+    d = demo.DemoDevices()
+    d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
+
+    class J:
+        progress = None
+
+        def update(self, progress=None, detail=None):
+            if progress is not None:
+                assert progress >= (self.progress or 0) - 0.001  # progress never goes backwards
+                self.progress = progress
+
+    r = asyncio.run(d.demo_transfer(J(), demo.DEMO_UDID, demo.DEMO_UDID_2, "whatsapp"))
+    assert r["files"] >= 2 and "verify the same phone number" in r["next"]
+    assert not (paths.BACKUPS / transfer.WORK_FOLDER).exists()  # the working copy is cleaned up
+
+
+def test_converter_photos(env):
+    paths, _, _, _, converter = env
+    src = HOME / "in"
+    src.mkdir(parents=True)
+    from phoneharbor.demo import _jpeg
+
+    (src / "a.jpg").write_bytes(_jpeg((200, 80, 40), "x"))
+    subprocess.run(["/usr/bin/sips", "-s", "format", "heic", str(src / "a.jpg"), "--out", str(src / "IMG_1.HEIC")], capture_output=True, check=True)
+    info = converter.describe([str(src)])
+    assert info["photos"] == 2 and info["videos"] == 0
+
+    class J:
+        def update(self, progress=None, detail=None):
+            pass
+
+    r = converter.convert(J(), [str(src)], next_to_originals=False, dest=str(HOME / "out"))
+    assert r["converted"] == 1 and r["skipped"] == 1 and not r["failed"]  # the JPEG is already a JPEG
+    out = HOME / "out" / "IMG_1.jpg"
+    assert out.read_bytes()[:3] == b"\xff\xd8\xff"
+    assert (src / "IMG_1.HEIC").exists()  # originals untouched
