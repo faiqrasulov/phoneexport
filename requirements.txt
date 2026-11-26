@@ -16,5 +16,6 @@ pywin32; sys_platform == "win32"       # lets send2trash refuse (not permanently
 
 # development and packaging
 pytest
+httpx2                                 # lets tests call the local API (fastapi.testclient)
 numpy; sys_platform == "win32"         # makes sample videos in tests/test_windows_media.py
 pyinstaller>=6.11
