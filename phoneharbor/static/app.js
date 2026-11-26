@@ -773,7 +773,7 @@ function confirmXfer() {
     const pw = $("#xpw") ? $("#xpw").value : null;
     hideModal();
     try { watchJob(await post("/api/transfer/start", { source: X.from, target: X.to, mode: X.mode, confirm: name.value, password: pw })); renderTransfer(); }
-    catch (e) { showModal(`<h2 style="margin-top:0">The transfer did not start</h2><p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`); }
+    catch (e) { if (e.data && e.data.needs_pro) { showPro(e.data); return; } showModal(`<h2 style="margin-top:0">The transfer did not start</h2><p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`); }
   };
 }
 
@@ -960,6 +960,48 @@ function doneText(j) {
   return "Done.";
 }
 
+/* ---------------- PhoneHarbor Pro ---------------- */
+const PRO_ADDS = ["Save Messages and WhatsApp chats, with photos and PDFs", "Save contacts, calls, notes, voicemail and calendar",
+  "Phone-to-phone transfer", "The photo and video converter", "Copy music, books and files from apps"];
+async function refreshLicence() {
+  try { state.licence = await api("/api/licence"); } catch (_) { return; }
+  const L = state.licence, b = $("#pro-badge");
+  b.hidden = false;
+  b.className = "pro-badge" + (L.licensed ? " on" : L.beta ? " beta" : "");
+  b.textContent = L.licensed ? "PhoneHarbor Pro ✓" : L.beta ? "Beta: everything is free" : `Free version · Get Pro`;
+}
+function showPro(info) {
+  const L = { ...(state.licence || {}), ...(info || {}) };
+  const why = info && info.error ? `<p class="pro-why">${esc(info.error)}</p>` : "";
+  const buy = L.shop_open ? `<button class="btn primary" data-action="pro-buy">Get Pro · ${esc(L.price)} once</button>`
+    : `<span class="muted small">The shop opens when the beta ends.</span>`;
+  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("trust", 42)}<h2 style="margin:0">PhoneHarbor Pro</h2></div>${why}
+    <p>One payment of <b>${esc(L.price || "")}</b>, yours to keep. No subscription. All your own iPhones and iPads.</p>
+    <ul class="small">${PRO_ADDS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+    <p class="muted small">Backups, photos, the check-up and looking through your chats stay free.</p>
+    <div class="row" style="margin-top:14px">${buy}<span class="spacer"></span><button class="btn" data-action="pro-key">I have a key</button></div>`);
+}
+function showProKey() {
+  showModal(`<h2 style="margin-top:0">Enter your Pro key</h2>
+    <p class="muted small">It's in the email from the shop. PhoneHarbor checks it once over the internet; after that Pro works offline.</p>
+    <form id="keyform"><input id="prokey" class="search" style="width:100%" placeholder="Your key" autocomplete="off" spellcheck="false">
+    <div class="row" style="margin-top:12px"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Activate</button></div></form>`);
+  $("#keyform").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = $("#keyform .btn.primary"); btn.disabled = true; btn.textContent = "Checking…";
+    try { await post("/api/licence/activate", { key: $("#prokey").value }); hideModal(); await refreshLicence(); toast("PhoneHarbor Pro is on. Thank you!"); }
+    catch (err) { btn.disabled = false; btn.textContent = "Activate"; toast(err.message); }
+  };
+}
+function showProInfo() {
+  const L = state.licence || {};
+  if (!L.licensed) return showPro();
+  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("trust", 42)}<h2 style="margin:0">PhoneHarbor Pro</h2></div>
+    <p>Pro is on for this computer${L.since ? ` since ${esc(fmtDate(L.since))}` : ""}. Key ${esc(L.key_hint)}.</p>
+    <p class="muted small">Moving to another computer? Remove the key here first, then enter it there.</p>
+    <div class="row" style="margin-top:14px"><button class="btn danger" data-action="pro-remove">Remove key on this computer</button><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`);
+}
+
 /* ---------------- toast ---------------- */
 function toast(text) {
   const t = document.createElement("div"); t.className = "toast"; t.textContent = text; document.body.appendChild(t);
@@ -1106,6 +1148,10 @@ document.addEventListener("click", async (e) => {
     else if (act === "conv-go") { const C = state.conv; watchJob(await post("/api/convert", { paths: C.paths, next_to_originals: C.nextTo, dest: C.dest, photo_format: C.photo, video_preset: C.video })); renderConvert(); }
     else if (act === "open-data") { if (!isDataPage()) go("data"); openData(btn.dataset.path); }
     else if (act === "contacts-export") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: ["contacts"], dest: state.data.dest, include_chats: false, make_pdf: false })); }
+    else if (act === "pro-info") showProInfo();
+    else if (act === "pro-key") showProKey();
+    else if (act === "pro-buy") { await post("/api/licence/buy"); toast("The shop opened in your browser. Your key arrives by email."); }
+    else if (act === "pro-remove") { await post("/api/licence/deactivate"); hideModal(); await refreshLicence(); toast("Removed the Pro key from this computer."); }
     else if (act === "get-apple-devices") { await post("/api/open-apple-devices"); toast("Opened Apple Devices in the Microsoft Store. Install it, then plug in the iPhone."); }
     else if (act === "contacts-to-mac") { const r = await post(`/api/data/${state.data.session}/contacts-to-mac`); toast(`Opened ${r.count} contacts in ${ON_MAC ? "the Contacts app" : "your contacts app"}. Confirm the import there.`); }
     else if (act === "close-data") { await post(`/api/data/${state.data.session}/close`); state.data = newDataSlot(); renderData(); }
@@ -1146,6 +1192,7 @@ document.addEventListener("click", async (e) => {
       render();
     }
   } catch (err) {
+    if (err.data && err.data.needs_pro) { showPro(err.data); return; }
     showModal(`<h2 style="margin-top:0">That didn't work</h2><p>${esc(err.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`);
   }
 });
@@ -1184,6 +1231,7 @@ async function openChat(id) {
 (async function start() {
   $$("[data-icon]").forEach((el) => { el.innerHTML = icon(el.dataset.icon, 24); });
   renderSide();
+  refreshLicence();
   await refreshDevices();
   render();
   try { const r = await api("/api/jobs"); r.jobs.filter((j) => j.status === "running").forEach(watchJob); } catch (_) {}
