@@ -1,6 +1,7 @@
-"""Entry point of the packaged PhoneHarbor.app (PyInstaller).
+"""Entry point of the packaged PhoneHarbor.app / PhoneHarbor.exe (PyInstaller).
 
-The same executable also serves as the PDF helper process: `PhoneHarbor --pdf-worker in.html out.pdf`.
+On a Mac the same executable also serves as the PDF helper process: `PhoneHarbor --pdf-worker in.html out.pdf`
+(on Windows PDFs are made by Microsoft Edge instead).
 """
 import sys
 
