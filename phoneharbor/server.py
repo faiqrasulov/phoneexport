@@ -142,7 +142,16 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
             supplied = request.headers.get("x-ph-token") or request.query_params.get("t")
             if not supplied or not secrets.compare_digest(supplied, token):
                 return JSONResponse({"error": "Forbidden."}, status_code=403)
-        return await call_next(request)
+        try:
+            return await call_next(request)
+        except RuntimeError as exc:
+            # The request ended without an answer: in practice a dropped iPhone connection (over Wi-Fi). Say so
+            # instead of letting the window show "No response returned".
+            if str(exc) != "No response returned.":
+                raise
+            log.info("request %s ended without an answer", request.url.path)
+            return JSONResponse({"error": "The connection to the iPhone dropped. Plug it in with a cable, unlock it, "
+                                          "and try again."}, status_code=503)
 
     @app.exception_handler(Exception)
     async def on_error(_request: Request, exc: Exception):

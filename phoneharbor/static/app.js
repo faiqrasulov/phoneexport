@@ -98,7 +98,8 @@ function renderSide() {
     card.innerHTML = `<div class="dc">${deviceArt("", true, 30)}<div><div class="dname">No iPhone connected</div><div class="dmeta">${esc(hint)}</div></div></div>`;
   } else {
     const dot = d.state === "ready" ? "good" : d.state === "needs_trust" ? "watch" : "bad";
-    const status = d.state === "ready" ? `${esc(d.model || "")} · iOS ${esc(d.ios || "?")}` : d.state === "needs_trust" ? "Waiting for Trust" : esc(d.message || "Problem connecting");
+    const status = (d.state === "ready" ? `${esc(d.model || "")} · iOS ${esc(d.ios || "?")}` : d.state === "needs_trust" ? "Waiting for Trust" : esc(d.message || "Problem connecting"))
+      + (onWifi(d) ? ' <span class="wifi-tag" title="Connected over Wi-Fi: slower, and the connection can drop. Plug in the cable for backups and copying.">Wi-Fi</span>' : "");
     card.innerHTML = `<div class="dc">${deviceArt("", d.state !== "ready", 30, wallFor(d))}<div><div class="dname"><span class="dot ${dot}"></span>${esc(d.name || "iPhone")}</div><div class="dmeta">${status}</div></div></div>` +
       (state.devices.length > 1 ? `<select id="pick" class="search" style="margin-top:8px;min-width:0;width:100%">${state.devices.map((x) => `<option value="${esc(x.udid)}"${x.udid === state.udid ? " selected" : ""}>${esc(x.name || x.udid)}</option>`).join("")}</select>` : "");
     const pick = $("#pick");
@@ -106,6 +107,9 @@ function renderSide() {
   }
   $("#demo-badge").hidden = !DEMO;
 }
+
+/* over Wi-Fi only (no cable): pymobiledevice3 reports the connection as "Network" */
+const onWifi = (d) => !!d && /network|wifi/i.test(String(d.connection || ""));
 
 /* the connected iPhone's real wallpaper for the phone pictures */
 const wallFor = (d) => (d && d.state === "ready" && !DEMO ? authUrl(`/api/devices/${encodeURIComponent(d.udid)}/wallpaper`) : null);
@@ -195,7 +199,8 @@ async function renderOverview() {
     <div class="hero">
       <div class="hero-art">${deviceArt(i.name || d.name, false, 118, wallFor(d))}</div>
       <div class="hero-main">
-        <div class="row"><div><h1>${esc(i.name || d.name)}</h1><p class="sub">${esc(i.model)} · iOS ${esc(i.ios)} (${esc(i.build || "")})</p></div>
+        <div class="row"><div><h1>${esc(i.name || d.name)}</h1><p class="sub">${esc(i.model)} · iOS ${esc(i.ios)} (${esc(i.build || "")})</p>
+          ${onWifi(d) ? '<div class="wifi-note">Connected over <b>Wi-Fi</b>: slower, and the connection can drop. Plug in the cable for backups and copying photos.</div>' : ""}</div>
           <span class="spacer"></span><button class="btn small" data-action="refresh-info">Refresh</button></div>
         <div class="rings">
           ${ring(lv, "#22c55e", lv != null ? lv + "%" : "–", `Charge${b.charging ? " · charging ⚡" : ""}`)}

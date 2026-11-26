@@ -36,12 +36,31 @@ LABEL = "PhoneHarbor"
 ANSWER_TIMEOUT = 25  # seconds to wait for the iPhone before giving a clear message instead of hanging
 
 
+DROPPED = ("The connection to the iPhone dropped. Plug it in with a cable (over Wi-Fi it is slower and drops more "
+           "often), unlock it, and try again.")
+
+
+def dropped(exc: BaseException) -> bool:
+    """Is this a broken iPhone connection? That includes the CancelledError pymobiledevice3 raises while it
+    reconnects over a dead Wi-Fi link (seen on a real iPhone, 26 Nov 2026): it is not our task being cancelled,
+    but left alone it escaped every `except Exception` and the window only said "No response returned"."""
+    if isinstance(exc, asyncio.CancelledError):
+        task = asyncio.current_task()
+        return not (task is not None and task.cancelling())
+    return isinstance(exc, (ConnectionError, asyncio.IncompleteReadError)) or type(exc).__name__ in (
+        "ConnectionTerminatedError", "ConnectionFailedError", "ConnectionAbortedError", "BrokenPipeError")
+
+
 async def answer(coro, seconds: float = ANSWER_TIMEOUT):
     """Wait for the iPhone, but not forever (a locked phone or a Wi-Fi drop can stall a request)."""
     try:
         return await asyncio.wait_for(coro, seconds)
     except asyncio.TimeoutError as exc:
         raise UserFacingError("The iPhone stopped answering. Unlock it, check the cable, and try again.") from exc
+    except asyncio.CancelledError as exc:
+        if not dropped(exc):
+            raise  # PhoneHarbor itself is stopping this work
+        raise UserFacingError(DROPPED) from exc
 CHUNK = 4 * 1024 * 1024
 
 PHOTO_EXT = {".heic", ".heif", ".jpg", ".jpeg", ".png", ".gif", ".dng", ".tif", ".tiff", ".webp"}
@@ -194,14 +213,34 @@ class DeviceManager:
 
     # ---------- facts ----------
     async def info(self, udid: str) -> dict[str, Any]:
+        try:
+            return await self._info(udid)
+        except BaseException as exc:  # noqa: BLE001 - a dropped connection gets one fresh try
+            if not dropped(exc):
+                raise
+            log.info("connection dropped while reading the iPhone; reconnecting once: %r", exc)
+        await self.forget(udid)
+        try:
+            return await self._info(udid)
+        except BaseException as exc:  # noqa: BLE001
+            if dropped(exc):
+                raise UserFacingError(DROPPED) from exc
+            raise
+
+    async def _info(self, udid: str) -> dict[str, Any]:
         ld = await self.paired_lockdown(udid)
         v = ld.all_values or {}
 
         async def safe(coro, default=None):
             try:
                 return await asyncio.wait_for(coro, 15)
+            except asyncio.CancelledError as exc:
+                if not dropped(exc):
+                    raise
+                log.info("optional value unavailable (connection dropped)")
+                return default
             except Exception as exc:  # noqa: BLE001
-                log.info("optional value unavailable: %s", exc)
+                log.info("optional value unavailable: %r", exc)
                 return default
 
         disk = await safe(ld.get_value(domain="com.apple.disk_usage"), {}) or {}
@@ -357,14 +396,21 @@ class DeviceManager:
         """Run fn(afc); if the file connection broke, reopen it once and retry."""
         try:
             return await fn(await self.afc(udid))
-        except (ConnectionError, OSError, asyncio.IncompleteReadError):
+        except BaseException as exc:  # noqa: BLE001 - only a broken connection is retried
+            if not (dropped(exc) or isinstance(exc, OSError)):
+                raise
             stale = self._afc.pop(udid, None)
             if stale is not None:
                 try:
                     await stale.__aexit__(None, None, None)
-                except Exception:  # noqa: BLE001
+                except BaseException:  # noqa: BLE001 - it is already broken
                     pass
+        try:
             return await fn(await self.afc(udid))
+        except BaseException as exc:  # noqa: BLE001
+            if dropped(exc):
+                raise UserFacingError(DROPPED) from exc
+            raise
 
     async def photos(self, udid: str) -> list[dict[str, Any]]:
         async def scan(afc: AfcService):
