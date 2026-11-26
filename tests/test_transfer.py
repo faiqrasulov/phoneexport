@@ -170,7 +170,7 @@ def test_viber_merge_moves_only_viber(env):
     others_before = con.execute("SELECT COUNT(*) FROM Files WHERE domain NOT LIKE '%viber%'").fetchone()[0]
     con.close()
     plan = transfer.app_plan({"com.viber": ["group.viber.share.container"]}, "com.viber")
-    r = transfer.merge_app_data(src, dst, "com.viber", plan["domains"], "Viber")
+    r = transfer.merge_app_data(src, dst, "com.viber", plan, "Viber")
     assert sorted(r["domains"]) == ["AppDomain-com.viber", "AppDomainGroup-group.viber.share.container"] and r["files_copied"] >= 2
     con = sqlite3.connect(dst / "Manifest.db")
     assert con.execute("SELECT COUNT(*) FROM Files WHERE domain NOT LIKE '%viber%'").fetchone()[0] == others_before  # nothing else touched
@@ -202,3 +202,147 @@ def test_demo_app_transfer_runs(env):
     r = asyncio.run(d.demo_transfer(J(), demo.DEMO_UDID, demo.DEMO_UDID_2, "app", "", "com.viber"))
     assert r["files"] >= 2 and "open Viber and sign in" in r["next"]
     assert not (paths.BACKUPS / transfer.WORK_FOLDER).exists()
+
+
+# ---------------------------------------------------------------- fixes from the bug check of the app move (26 Nov)
+def _mini_backup(folder: Path, rows, apps=None) -> Path:
+    """A tiny unencrypted backup: rows = (domain, relativePath, flags, data or None)."""
+    import sqlite3
+
+    folder.mkdir(parents=True)
+    con = sqlite3.connect(folder / "Manifest.db")
+    con.execute("CREATE TABLE Files (fileID TEXT PRIMARY KEY, domain TEXT, relativePath TEXT, flags INTEGER, file BLOB)")
+    for domain, rel, flags, data in rows:
+        fid = hashlib.sha1(f"{domain}-{rel}".encode()).hexdigest()
+        con.execute("INSERT INTO Files VALUES (?,?,?,?,?)", (fid, domain, rel, flags, b""))
+        if flags == 1:
+            (folder / fid[:2]).mkdir(exist_ok=True)
+            (folder / fid[:2] / fid).write_bytes(data or b"x")
+    con.commit()
+    con.close()
+    for name in ("Manifest.plist", "Info.plist"):
+        with open(folder / name, "wb") as fh:
+            plistlib.dump({"IsEncrypted": False, "Applications": dict(apps or {})}, fh)
+    return folder
+
+
+def _domains(folder: Path) -> set:
+    import sqlite3
+
+    con = sqlite3.connect(folder / "Manifest.db")
+    try:
+        return {d for (d,) in con.execute("SELECT DISTINCT domain FROM Files")}
+    finally:
+        con.close()
+
+
+def test_group_shared_with_an_app_only_on_the_new_phone_is_kept(env):
+    """Messenger moves; Instagram is only on the new phone and shares group.fam with it: Instagram's part stays."""
+    _, transfer, _, _, _ = env
+    src_groups = {"com.fb.Messenger": ["group.fam", "group.com.fb.Messenger"]}
+    dst_groups = {"com.fb.Messenger": ["group.fam", "group.com.fb.Messenger"], "com.ig": ["group.fam"]}
+    plan = transfer.app_plan(transfer.merge_groups(src_groups, dst_groups), "com.fb.Messenger")
+    assert plan["shared"] == {"group.fam": ["com.ig"]}
+    src = _mini_backup(HOME / "s1", [("AppDomain-com.fb.Messenger", "Documents/a", 1, b"src"),
+                                     ("AppDomainGroup-group.fam", "shared", 1, b"src-fam")])
+    dst = _mini_backup(HOME / "d1", [("AppDomain-com.fb.Messenger", "Documents/b", 1, b"dst"),
+                                     ("AppDomainGroup-group.fam", "ig-only", 1, b"instagram")])
+    transfer.merge_app_data(src, dst, "com.fb.Messenger", plan, "Messenger")
+    fid = hashlib.sha1(b"AppDomainGroup-group.fam-ig-only").hexdigest()
+    assert (dst / fid[:2] / fid).read_bytes() == b"instagram"
+
+
+def test_a_longer_app_id_keeps_its_extensions(env):
+    """co.vpn and co.vpn.free (both on the user's test phone): moving co.vpn leaves co.vpn.free's extension alone."""
+    _, transfer, _, _, _ = env
+    plan = transfer.app_plan({"co.vpn": [], "co.vpn.free": []}, "co.vpn")
+    assert plan["siblings"] == ["co.vpn.free"]
+    src = _mini_backup(HOME / "s2", [("AppDomain-co.vpn", "Documents/a", 1, b"src"),
+                                     ("AppDomainPlugin-co.vpn.widget", "Library/w", 1, b"src-widget")])
+    dst = _mini_backup(HOME / "d2", [("AppDomain-co.vpn", "Documents/a", 1, b"dst"),
+                                     ("AppDomainPlugin-co.vpn.free.widget", "Library/w", 1, b"free-widget")])
+    r = transfer.merge_app_data(src, dst, "co.vpn", plan, "VPN")
+    assert sorted(r["domains"]) == ["AppDomain-co.vpn", "AppDomainPlugin-co.vpn.widget"]
+    assert "AppDomainPlugin-co.vpn.free.widget" in _domains(dst)
+
+
+def test_folders_only_is_nothing_to_move(env):
+    """A real backup lists an installed app's folders even when it keeps no files there: refuse, remove nothing."""
+    _, transfer, _, _, _ = env
+    from phoneharbor.errors import UserFacingError
+
+    plan = transfer.app_plan({"com.x": []}, "com.x")
+    src = _mini_backup(HOME / "s3", [("AppDomain-com.x", "Documents", 2, None), ("AppDomain-com.x", "Library", 2, None)])
+    dst = _mini_backup(HOME / "d3", [("AppDomain-com.x", "Documents/chats.db", 1, b"keep me")])
+    with pytest.raises(UserFacingError, match="no data for X"):
+        transfer.merge_app_data(src, dst, "com.x", plan, "X")
+    fid = hashlib.sha1(b"AppDomain-com.x-Documents/chats.db").hexdigest()
+    assert (dst / fid[:2] / fid).read_bytes() == b"keep me" and "AppDomain-com.x" in _domains(dst)
+
+
+def test_unclaimed_group_named_after_the_app_stops_the_move(env):
+    """If the phone didn't list a group the app really uses, stop instead of moving half the app."""
+    _, transfer, _, _, _ = env
+    from phoneharbor.errors import UserFacingError
+
+    plan = transfer.app_plan({"com.y": []}, "com.y")
+    src = _mini_backup(HOME / "s4", [("AppDomain-com.y", "Documents/a", 1, b"a"), ("AppDomainGroup-group.com.y.shared", "db", 1, b"db")])
+    with pytest.raises(UserFacingError, match="can't tell whose"):
+        transfer.check_source(src, "com.y", plan, "Y")
+    ok = transfer.app_plan({"com.y": ["group.com.y.shared"]}, "com.y")
+    assert "AppDomainGroup-group.com.y.shared" in transfer.check_source(src, "com.y", ok, "Y")
+    assert transfer.app_plan({"com.y": None}, "com.y")["unreadable"]
+
+
+def test_the_new_phones_app_registration_is_kept(env):
+    _, transfer, _, _, _ = env
+    plan = transfer.app_plan({"com.z": []}, "com.z")
+    src = _mini_backup(HOME / "s5", [("AppDomain-com.z", "Documents/a", 1, b"a")], {"com.z": {"CFBundleVersion": "9", "Path": "/old"}})
+    dst = _mini_backup(HOME / "d5", [], {"com.z": {"CFBundleVersion": "9", "Path": "/new"}})
+    transfer.merge_app_data(src, dst, "com.z", plan, "Z")
+    for name in ("Manifest.plist", "Info.plist"):
+        with open(dst / name, "rb") as fh:
+            assert plistlib.load(fh)["Applications"]["com.z"]["Path"] == "/new"
+
+
+def test_older_app_on_the_new_phone_is_refused(env, monkeypatch):
+    _, transfer, demo, _, _ = env
+    _roomy_disk(transfer, monkeypatch)
+    d = demo.DemoDevices()
+    d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
+    real_apps = d.apps
+
+    async def older_on_new(udid):
+        apps = await real_apps(udid)
+        if udid == demo.DEMO_UDID_2:
+            for a in apps:
+                if a["bundle_id"] in ("com.viber", "net.whatsapp.WhatsApp"):
+                    a["version"] = "24.1" if a["bundle_id"] == "com.viber" else "25.4"
+        return apps
+
+    d.apps = older_on_new
+    for mode, app in (("app", "com.viber"), ("whatsapp", None)):
+        r = asyncio.run(transfer.preflight(d, demo.DEMO_UDID, demo.DEMO_UDID_2, mode, app))
+        assert not r["ok"] and any("Update it on" in c["text"] for c in r["checks"]), mode
+
+
+def test_demo_messenger_pro_moves_and_leaves_the_shared_part(env, monkeypatch):
+    paths, transfer, demo, _, _ = env
+    _roomy_disk(transfer, monkeypatch)
+    d = demo.DemoDevices()
+    d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
+
+    class J:
+        def update(self, progress=None, detail=None):
+            pass
+
+    seen = {}
+    real_merge = transfer.merge_app_data
+
+    def spy(*a, **k):
+        seen.update(real_merge(*a, **k))
+        return seen
+
+    monkeypatch.setattr(transfer, "merge_app_data", spy)
+    r = asyncio.run(d.demo_transfer(J(), demo.DEMO_UDID, demo.DEMO_UDID_2, "app", "", "com.example.messenger"))
+    assert r["files"] >= 2 and "AppDomainGroup-group.com.example.family" not in seen["domains"]

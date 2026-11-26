@@ -430,6 +430,10 @@ def _add_phase2_data(folder: Path, put, start: datetime) -> None:
     put("AppDomainGroup-group.viber.share.container", "com.viber/database/Contacts.data", p.read_bytes()); p.unlink()
     put("AppDomain-com.viber", "Library/Preferences/com.viber.plist", plistlib.dumps({"lastLaunch": "2026-11-20"}))
     put("AppDomainGroup-group.ph.telegra.Telegraph", "telegram-data/account-1/postbox/db/db_sqlite", b"SQLite format 3\x00" + b"\x00" * 200)
+    # "Messenger Pro" (a made-up app): its own folders, plus one folder it shares with "Photo Studio", which a move leaves alone
+    put("AppDomain-com.example.messenger", "Library/Preferences/com.example.messenger.plist", plistlib.dumps({"lastLaunch": "2026-11-21"}))
+    put("AppDomainGroup-group.com.example.messenger", "Library/Application Support/chats.sqlite", b"SQLite format 3\x00" + b"\x00" * 200)
+    put("AppDomainGroup-group.com.example.family", "shared/albums.json", b'{"albums": ["Summer"]}')
 
     # WeChat: one table per conversation, Unix seconds, Des 0 = sent by me
     unix_s = lambda minutes: int((start + timedelta(minutes=minutes)).timestamp())  # noqa: E731
@@ -529,7 +533,7 @@ class DemoDevices:
         self.trusted.add(udid)
         return {"paired": True, "name": DEMO_PHONES.get(udid, {}).get("name")}
 
-    async def app_groups(self, udid: str) -> dict[str, list[str]]:
+    async def app_groups(self, udid: str) -> dict[str, Optional[list[str]]]:
         return {b: list(g) for b, g in self.GROUPS.items()}
 
     async def wifi_setting(self, udid: str) -> dict[str, Any]:
@@ -641,18 +645,14 @@ class DemoDevices:
             await _pretend_restore(job, (60, 100), f"Copying everything onto {t_name}")
             return {"mode": mode, "source": s_name, "target": t_name, "safety_backup": str(root / target),
                     "next": f"{t_name} restarts and then downloads its apps from the App Store. Keep it on Wi-Fi."}
+        bundle, label, plan, sign_in = transfer.app_move(check, mode)
         await self.demo_backup(job, source, root, (0, 30), f"Backing up {s_name}")
+        transfer.check_source(root / source, bundle, plan, label)
         await self.demo_backup(job, target, root, (30, 60), f"Safety backup of {t_name}")
         work_root = root / transfer.WORK_FOLDER
         transfer._clone_backup(root / target, work_root / target)
-        if mode == "app":
-            bundle, label, domains = app, check["app"]["name"], check["app"]["plan"]["domains"]
-            sign_in = f"When {t_name} has restarted, open {label} and sign in with the same account."
-        else:
-            bundle, label, domains = transfer.WHATSAPP_BUNDLES[mode], transfer.APP_LABELS[mode], None
-            sign_in = f"When {t_name} has restarted, open {label} and verify the same phone number."
         try:
-            merged = transfer.merge_app_data(root / source, work_root / target, bundle, domains, label)
+            merged = transfer.merge_app_data(root / source, work_root / target, bundle, plan, label)
             await _pretend_restore(job, (65, 100), f"Moving {label} onto {t_name}")
         finally:
             shutil.rmtree(work_root, ignore_errors=True)

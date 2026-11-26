@@ -82,7 +82,7 @@ class DeviceManager:
         self._thumb_slots = asyncio.Semaphore(4)
         self._backup_estimate: dict[str, Optional[float]] = {}  # GB, known once the storage page has been opened
         self._trash: dict[str, dict[str, Any]] = {}  # Recently Deleted ids per phone
-        self._groups_cache: dict[str, tuple[float, dict[str, list[str]]]] = {}
+        self._groups_cache: dict[str, tuple[float, dict[str, Optional[list[str]]]]] = {}
         self._apps_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._apps_locks: dict[str, asyncio.Lock] = {}
         self._photo_index: dict[str, dict[str, dict[str, Any]]] = {}
@@ -324,7 +324,7 @@ class DeviceManager:
             self._apps_cache[udid] = (time.monotonic(), out)
             return out
 
-    async def app_groups(self, udid: str) -> dict[str, list[str]]:
+    async def app_groups(self, udid: str) -> dict[str, Optional[list[str]]]:
         """Each installed app's shared ("group") data containers, from the apps' own entitlements. Used to know which
         backup areas belong to one app when only that app's data is moved."""
         cached = self._groups_cache.get(udid)
@@ -337,11 +337,16 @@ class DeviceManager:
                 return await ip.get_apps(application_type="User", calculate_sizes=False)
 
         raw = await answer(read(), 120) or {}
-        out = {}
+        out: dict[str, Optional[list[str]]] = {}
         for bid, a in raw.items():
-            groups = ((a.get("Entitlements") or {}).get("com.apple.security.application-groups")) or []
+            ent = a.get("Entitlements")
+            if not isinstance(ent, dict):  # the phone didn't say: unknown, not "no groups"
+                out[bid] = None
+                continue
+            groups = ent.get("com.apple.security.application-groups") or []
             out[bid] = [g for g in groups if isinstance(g, str)]
-        self._groups_cache[udid] = (time.monotonic(), out)
+        if out and any(v is not None for v in out.values()):  # an empty or unreadable answer is asked again next time
+            self._groups_cache[udid] = (time.monotonic(), out)
         return out
 
     async def _read_apps(self, udid: str) -> list[dict[str, Any]]:

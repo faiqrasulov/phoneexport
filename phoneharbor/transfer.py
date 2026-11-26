@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import plistlib
+import re
 import shutil
 import sqlite3
 from pathlib import Path
@@ -40,19 +41,78 @@ NOT_MOVABLE_SHORT = {"ph.telegra.Telegraph": "not needed: its chats are online",
                      "net.whatsapp.WhatsApp": "use the WhatsApp option", "net.whatsapp.WhatsAppSMB": "use the WhatsApp Business option"}
 
 
-def app_plan(groups_by_app: dict[str, list[str]], bundle: str) -> dict[str, Any]:
+def merge_groups(*maps: dict[str, Optional[list[str]]]) -> dict[str, Optional[list[str]]]:
+    """Both phones' app → groups maps in one. An app that is only on one phone still counts, so a group it shares
+    with the moved app is never overwritten. None = the phone didn't say which groups that app uses."""
+    out: dict[str, Optional[list[str]]] = {}
+    for m in maps:
+        for b, gs in (m or {}).items():
+            if gs is None:
+                out.setdefault(b, None)
+                continue
+            have = out.get(b) or []
+            out[b] = have + [g for g in gs if g not in have]
+    return out
+
+
+def app_plan(groups_by_app: dict[str, Optional[list[str]]], bundle: str) -> dict[str, Any]:
     """The backup areas that hold one app's data: its own container, its extensions, and its shared ("group")
-    containers. A group that another installed app also uses is left out, so moving this app never overwrites
-    the other app's data on the receiving device."""
+    containers. A group that another installed app also uses (on either phone) is left out, so moving this app never
+    overwrites the other app's data on the receiving device."""
     own: list[str] = []
     shared: dict[str, list[str]] = {}
-    for g in groups_by_app.get(bundle) or []:
+    mine = groups_by_app.get(bundle)
+    for g in mine or []:
         others = [b for b, gs in groups_by_app.items() if b != bundle and g in (gs or [])]
         if others:
             shared[g] = others
         else:
             own.append(g)
-    return {"domains": [f"AppDomain-{bundle}"] + [f"AppDomainGroup-{g}" for g in own], "own_groups": own, "shared": shared}
+    return {"domains": [f"AppDomain-{bundle}"] + [f"AppDomainGroup-{g}" for g in own], "own_groups": own, "shared": shared,
+            # apps whose id starts with this one's (com.viber → com.viber.desktop): their extensions are not this app's
+            "siblings": sorted(b for b in groups_by_app if b.startswith(bundle + ".")),
+            # every group any app claims that is named after this app: anything else named so is unexplained
+            "known_groups": sorted({g for gs in groups_by_app.values() for g in (gs or []) if g.startswith(f"group.{bundle}")}),
+            "unreadable": bundle not in groups_by_app or mine is None}
+
+
+def _belongs(domain: str, bundle: str, plan: Optional[dict[str, Any]]) -> bool:
+    """Is this backup area part of the app being moved? Without a plan, WhatsApp's own rule is used."""
+    if plan is None:
+        return app_domain(domain, bundle)
+    if domain in plan["domains"]:
+        return True
+    if domain.startswith(f"AppDomainPlugin-{bundle}."):
+        return not any(domain.startswith(f"AppDomainPlugin-{s}.") for s in plan.get("siblings") or [])
+    return False
+
+
+def check_source(src_backup: Path, bundle: str, plan: Optional[dict[str, Any]], label: Optional[str] = None) -> list[str]:
+    """The sending phone's backup areas for the app. Refuses (before anything is changed) when there is nothing real
+    to move, or when the backup holds app data PhoneHarbor can't account for."""
+    con = sqlite3.connect(system.ro_uri(src_backup / "Manifest.db"), uri=True)
+    try:
+        all_domains = [d for (d,) in con.execute("SELECT DISTINCT domain FROM Files")]
+        mine = [d for d in all_domains if _belongs(d, bundle, plan)]
+        files = 0
+        for d in mine:  # folders alone (flags 2) don't count: a real backup lists them even for apps that keep nothing in it
+            files += con.execute("SELECT COUNT(*) FROM Files WHERE domain = ? AND flags = 1", (d,)).fetchone()[0]
+    finally:
+        con.close()
+    if not files:
+        if plan is None:
+            raise UserFacingError("The sending phone's backup has no data for this app. If WhatsApp's end-to-end encrypted "
+                                  f"backup is on, WhatsApp leaves its chats out of {system.PC} backups.")
+        raise UserFacingError(f"The sending phone's backup has no data for {label or 'this app'}. Some apps keep their data "
+                              "only online, or leave it out of backups on purpose; then there is nothing to move. Nothing was changed.")
+    if plan is not None:
+        known = {f"AppDomainGroup-{g}" for g in plan.get("known_groups") or []}
+        odd = [d for d in all_domains if d.startswith(f"AppDomainGroup-group.{bundle}") and d not in known]
+        if odd:
+            raise UserFacingError(f"{label or 'This app'} keeps data in a shared folder that no installed app claims "
+                                  f"({odd[0][len('AppDomainGroup-'):]}), so PhoneHarbor can't tell whose it is. It stopped "
+                                  "before changing anything.")
+    return mine
 
 
 def _version(v: Optional[str]) -> tuple[int, ...]:
@@ -65,6 +125,19 @@ def _version(v: Optional[str]) -> tuple[int, ...]:
 def _family(product_type: Optional[str]) -> str:
     pt = product_type or ""
     return "iPad" if pt.startswith("iPad") else "iPod" if pt.startswith("iPod") else "iPhone"
+
+
+def _app_version(v: Optional[str]) -> Optional[tuple[int, ...]]:
+    nums = re.findall(r"\d+", v or "")
+    return tuple(int(n) for n in nums[:4]) if nums else None
+
+
+def _version_check(add, label: str, s_version: Optional[str], t_version: Optional[str], s_name: str, t_name: str) -> None:
+    """A newer app's data under an older copy of the app can crash it or make it start over."""
+    sv, tv = _app_version(s_version), _app_version(t_version)
+    if sv and tv and tv < sv:
+        add("error", f"{label} on {t_name} is version {t_version}, older than on {s_name} ({s_version}). Update it on {t_name} "
+                     "first (App Store › your picture › Update).")
 
 
 def app_domain(domain: str, bundle: str) -> bool:
@@ -102,7 +175,8 @@ async def preflight(devices, source: str, target: str, mode: str, app: Optional[
         add("warn", f"Turn off Find My on {t['name']} first (Settings › your name › Find My). iOS refuses to restore while it is on.")
     elif mode == "app":
         s_apps = {a["bundle_id"]: a for a in await devices.apps(source)}
-        t_apps = {a["bundle_id"] for a in await devices.apps(target)}
+        t_ver = {a["bundle_id"]: a.get("version") for a in await devices.apps(target)}
+        t_apps = set(t_ver)
         label = (s_apps.get(app) or {}).get("name") or app or "the app"
         if not app:
             add("error", "Choose the app to move.")
@@ -115,16 +189,23 @@ async def preflight(devices, source: str, target: str, mode: str, app: Optional[
                 add("error", f"Install {label} on {t['name']} from the App Store first. Don't sign in yet.")
             else:
                 add("ok", f"{label} is installed on both.")
-            plan = app_plan(await devices.app_groups(source), app)
-            names = {b: (s_apps.get(b) or {}).get("name") or b for others in plan["shared"].values() for b in others}
+            t_names = {a["bundle_id"]: a.get("name") for a in await devices.apps(target)}
+            plan = app_plan(merge_groups(await devices.app_groups(source), await devices.app_groups(target)), app)
+            names = {b: (s_apps.get(b) or {}).get("name") or t_names.get(b) or b for others in plan["shared"].values() for b in others}
+            if plan["unreadable"]:
+                add("error", f"{s['name']} didn't say which data folders {label} uses, so PhoneHarbor can't move it safely. "
+                             "Unplug both devices, plug them in again and check again.")
             if plan["shared"]:
                 add("info", f"{label} shares some data with {', '.join(sorted(set(names.values())))}. That part is left as it is on {t['name']}.")
+            if app in t_apps:
+                _version_check(add, label, s_apps[app].get("version"), t_ver.get(app), s["name"], t["name"])
             check_plan = plan
         for who in (s, t):
             if who.get("backup_encryption"):
                 add("error", f"{who['name']} makes encrypted backups. Turn that off for the move ({system.APPLE_APP} › {who['name']} › "
                              "untick “Encrypt local backup”), then turn it back on afterwards.")
-        add("info", f"Only {label} changes on {t['name']}; its other data is backed up and put back exactly as it is now.")
+        add("info", f"Only {label} changes on {t['name']}: what it has there now is replaced by what it has on {s['name']}. "
+                    f"Everything else on {t['name']} is backed up and put back exactly as it is now.")
         add("warn", f"Turn off Find My on {t['name']} first (Settings › your name › Find My). iOS refuses to restore while it is on.")
         add("info", f"Afterwards, open {label} on {t['name']} and sign in with the same account or phone number. Some apps lock "
                     f"their data to the phone it was made on: then {label} starts empty on {t['name']}, and nothing else changes.")
@@ -133,14 +214,16 @@ async def preflight(devices, source: str, target: str, mode: str, app: Optional[
         label = APP_LABELS[mode]
         if tf != "iPhone":
             add("error", f"{label} on {tf} works as a linked device. Link it from your phone instead ({label} › Settings › Linked Devices).")
-        s_apps = {a["bundle_id"] for a in await devices.apps(source)}
-        t_apps = {a["bundle_id"] for a in await devices.apps(target)}
-        if bundle not in s_apps:
+        s_ver = {a["bundle_id"]: a.get("version") for a in await devices.apps(source)}
+        t_ver = {a["bundle_id"]: a.get("version") for a in await devices.apps(target)}
+        if bundle not in s_ver:
             add("error", f"{label} is not installed on {s['name']}.")
-        if bundle not in t_apps:
+        if bundle not in t_ver:
             add("error", f"Install {label} on {t['name']} from the App Store first. Don't set it up yet.")
         else:
             add("ok", f"{label} is installed on both.")
+            if bundle in s_ver:
+                _version_check(add, label, s_ver[bundle], t_ver[bundle], s["name"], t["name"])
         for who in (s, t):
             if who.get("backup_encryption"):
                 add("error", f"{who['name']} makes encrypted backups. Turn that off for the move ({system.APPLE_APP} › {who['name']} › "
@@ -171,31 +254,18 @@ def _plist(p: Path) -> dict[str, Any]:
         return plistlib.load(fh)
 
 
-def merge_app_data(src_backup: Path, dst_backup: Path, bundle: str, domains: Optional[list[str]] = None,
+def merge_app_data(src_backup: Path, dst_backup: Path, bundle: str, plan: Optional[dict[str, Any]] = None,
                    label: Optional[str] = None) -> dict[str, Any]:
     """Replace the app's data in `dst_backup` with the app's data from `src_backup` (both unencrypted).
-    `domains`: the app's backup areas (see app_plan); without it, WhatsApp's own rule is used."""
-    wanted = set(domains or [])
-
-    def belongs(d: str) -> bool:
-        if domains is None:
-            return app_domain(d, bundle)
-        return d in wanted or d.startswith(f"AppDomainPlugin-{bundle}.")
-
+    `plan`: the app's backup areas (see app_plan); without it, WhatsApp's own rule is used."""
     for b in (src_backup, dst_backup):
         if _plist(b / "Manifest.plist").get("IsEncrypted"):
             raise UserFacingError("Encrypted backups cannot be combined. Turn off backup encryption for the move.")
+    src_domains = check_source(src_backup, bundle, plan, label)  # refuses before the receiving copy is touched
     src_db = sqlite3.connect(system.ro_uri(src_backup / 'Manifest.db'), uri=True)
     dst_db = sqlite3.connect(dst_backup / "Manifest.db")
     try:
-        src_domains = [d for (d,) in src_db.execute("SELECT DISTINCT domain FROM Files") if belongs(d)]
-        if not src_domains:
-            if domains is None:
-                raise UserFacingError("The sending phone's backup has no data for this app. If WhatsApp's end-to-end encrypted "
-                                      f"backup is on, WhatsApp leaves its chats out of {system.PC} backups.")
-            raise UserFacingError(f"The sending phone's backup has no data for {label or 'this app'}. Some apps keep their data "
-                                  "only online, or leave it out of backups on purpose; then there is nothing to move.")
-        dst_domains = [d for (d,) in dst_db.execute("SELECT DISTINCT domain FROM Files") if belongs(d)]
+        dst_domains = [d for (d,) in dst_db.execute("SELECT DISTINCT domain FROM Files") if _belongs(d, bundle, plan)]
         removed = 0
         for d in dst_domains:  # remove the receiving phone's own copy of the app data
             for (fid,) in dst_db.execute("SELECT fileID FROM Files WHERE domain = ?", (d,)).fetchall():
@@ -222,12 +292,14 @@ def merge_app_data(src_backup: Path, dst_backup: Path, bundle: str, domains: Opt
     finally:
         src_db.close()
         dst_db.close()
-    # app registration: the receiving backup must list the app with the sending phone's container details
+    # app registration: the receiving phone already has the app installed, so its own entry (its version, its
+    # Apple ID's licence) is kept; the sending phone's entry is only used when the receiving backup has none
     for name, key in (("Manifest.plist", "Applications"), ("Info.plist", "Applications")):
         src_p, dst_p = _plist(src_backup / name), _plist(dst_backup / name)
         app_info = (src_p.get(key) or {}).get(bundle)
-        if app_info is not None:
-            dst_p.setdefault(key, {})[bundle] = app_info
+        dst_apps = dst_p.setdefault(key, {})
+        if app_info is not None and bundle not in dst_apps:
+            dst_apps[bundle] = app_info
             with open(dst_backup / name, "wb") as fh:
                 plistlib.dump(dst_p, fh)
     info = _plist(dst_backup / "Info.plist")
@@ -248,6 +320,16 @@ def _clone_backup(src: Path, dst: Path) -> None:
 
 
 # ---------------------------------------------------------------- running a transfer
+def app_move(check: dict[str, Any], mode: str) -> tuple[str, str, Optional[dict[str, Any]], str]:
+    """(bundle, label, plan, what to do afterwards) for an app or WhatsApp move."""
+    t_name = check["target"]["name"]
+    if mode == "app":
+        label = check["app"]["name"]
+        return check["app"]["bundle"], label, check["app"]["plan"], f"When {t_name} has restarted, open {label} and sign in with the same account."
+    label = APP_LABELS[mode]
+    return WHATSAPP_BUNDLES[mode], label, None, f"When {t_name} has restarted, open {label} and verify the same phone number."
+
+
 async def run_transfer(job: Job, devices, source: str, target: str, mode: str, password: str = "",
                        app: Optional[str] = None) -> dict[str, Any]:
     check = await preflight(devices, source, target, mode, app)
@@ -264,13 +346,10 @@ async def run_transfer(job: Job, devices, source: str, target: str, mode: str, p
                                   span=(60, 100), label=f"Copying everything onto {t_name}")
         return {"mode": mode, "source": s_name, "target": t_name, "safety_backup": str(root / target),
                 "next": f"{t_name} restarts and then downloads its apps from the App Store. Keep it on Wi-Fi."}
-    if mode == "app":
-        bundle, label, domains = app, check["app"]["name"], check["app"]["plan"]["domains"]
-        sign_in = f"When {t_name} has restarted, open {label} and sign in with the same account."
-    else:
-        bundle, label, domains = WHATSAPP_BUNDLES[mode], APP_LABELS[mode], None
-        sign_in = f"When {t_name} has restarted, open {label} and verify the same phone number."
+    bundle, label, plan, sign_in = app_move(check, mode)
     await backups.run_backup(job, devices, source, root, (0, 30), f"Backing up {s_name}")
+    # checked now, not after the second backup: if there is nothing to move, say so before hours more of backing up
+    await asyncio.to_thread(check_source, root / source, bundle, plan, label)
     await backups.run_backup(job, devices, target, root, (30, 60), f"Safety backup of {t_name}")
     job.update(progress=60, detail=f"Putting {label} from {s_name} into a copy of {t_name}'s backup…")
     work_root = root / WORK_FOLDER
@@ -285,7 +364,7 @@ async def run_transfer(job: Job, devices, source: str, target: str, mode: str, p
         except asyncio.CancelledError:  # Stop: the copy thread can't be interrupted, so let it end before cleanup
             await asyncio.gather(clone, return_exceptions=True)
             raise
-        merged = await asyncio.to_thread(merge_app_data, root / source, work, bundle, domains, label)
+        merged = await asyncio.to_thread(merge_app_data, root / source, work, bundle, plan, label)
         await backups.run_restore(job, devices, target, work_root, target, system=False, reinstall_apps=False,
                                   span=(65, 100), label=f"Moving {label} onto {t_name}")
     finally:
