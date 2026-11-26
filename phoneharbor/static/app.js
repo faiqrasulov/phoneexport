@@ -936,7 +936,8 @@ function renderJobs() {
     const detail = j.status === "failed" ? j.error : j.status === "done" ? doneText(j) : j.detail || "Working…";
     const bar = j.status === "running" ? `<div class="bar"><i style="width:${pct == null ? 100 : pct}%;${pct == null ? "opacity:.35" : ""}"></i></div>` : "";
     const acts = j.status === "running"
-      ? (j.kind === "pair" ? "" : `<button class="btn small" data-job-cancel="${j.id}">Stop</button>`)
+      ? (j.kind === "pair" ? "" : j.cancellable === false ? '<span class="muted small">Can\'t be stopped now: keep both devices connected.</span>'
+        : `<button class="btn small" data-job-cancel="${j.id}">Stop</button>`)
       : `${j.result && j.result.folder ? `<button class="btn small primary" data-action="reveal" data-path="${esc(j.result.folder)}">Show in ${FILES}</button>` : ""}<button class="btn small" data-job-dismiss="${j.id}">Dismiss</button>`;
     const jic = { backup: "backups", photos: "photos", messages: "messages", "export-data": "export", pair: "trust", open: "lock", "open-data": "data", file: "files", transfer: "transfer", convert: "convert", media: "media" }[j.kind] || "overview";
     return `<div class="job ${esc(j.status)}"><div class="row">${icon(jic, 28)}<span class="jt">${esc(j.title)}</span><span class="spacer"></span>${pct != null && j.status === "running" ? `<span class="muted small">${pct}%</span>` : ""}</div>
@@ -994,7 +995,7 @@ document.addEventListener("click", async (e) => {
   const goto = e.target.closest("[data-go]");
   if (goto) { go(goto.dataset.go); return; }
   const cancel = e.target.closest("[data-job-cancel]");
-  if (cancel) { await post(`/api/jobs/${cancel.dataset.jobCancel}/cancel`); return; }
+  if (cancel) { try { await post(`/api/jobs/${cancel.dataset.jobCancel}/cancel`); } catch (err) { toast(err.message); } return; }
   const dismiss = e.target.closest("[data-job-dismiss]");
   if (dismiss) { state.jobs.delete(dismiss.dataset.jobDismiss); renderJobs(); return; }
   const f = e.target.closest("[data-filter]");
