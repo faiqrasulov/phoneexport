@@ -145,3 +145,60 @@ def test_converter_photos(env):
     out = HOME / "out" / "IMG_1.jpg"
     assert out.read_bytes()[:3] == b"\xff\xd8\xff"
     assert (src / "IMG_1.HEIC").exists()  # originals untouched
+
+
+# ---------------------------------------------------------------- moving any app's data (Viber, WeChat, LINE…)
+def test_app_plan_leaves_shared_data_alone(env):
+    _, transfer, _, _, _ = env
+    plan = transfer.app_plan({"com.facebook.Messenger": ["group.com.facebook.Messenger", "group.com.facebook.family"],
+                              "com.burbn.instagram": ["group.com.facebook.family"]}, "com.facebook.Messenger")
+    assert plan["domains"] == ["AppDomain-com.facebook.Messenger", "AppDomainGroup-group.com.facebook.Messenger"]
+    assert plan["shared"] == {"group.com.facebook.family": ["com.burbn.instagram"]}  # Instagram's part stays as it is
+
+
+def test_viber_merge_moves_only_viber(env):
+    paths, transfer, demo, _, _ = env
+    src = demo.make_sample_backup(paths.BACKUPS / "src", "SRC-UDID", "Old iPhone")
+    dst = demo.make_sample_backup(paths.BACKUPS / "dst", "DST-UDID", "New iPhone")
+    import sqlite3
+    con = sqlite3.connect(dst / "Manifest.db")
+    viber = [r for r in con.execute("SELECT fileID, domain FROM Files WHERE domain LIKE '%viber%'")]
+    for fid, _ in viber:  # the new phone has Viber installed but no chats yet
+        (dst / fid[:2] / fid).unlink(missing_ok=True)
+    con.execute("DELETE FROM Files WHERE domain LIKE '%viber%'")
+    con.commit()
+    others_before = con.execute("SELECT COUNT(*) FROM Files WHERE domain NOT LIKE '%viber%'").fetchone()[0]
+    con.close()
+    plan = transfer.app_plan({"com.viber": ["group.viber.share.container"]}, "com.viber")
+    r = transfer.merge_app_data(src, dst, "com.viber", plan["domains"], "Viber")
+    assert sorted(r["domains"]) == ["AppDomain-com.viber", "AppDomainGroup-group.viber.share.container"] and r["files_copied"] >= 2
+    con = sqlite3.connect(dst / "Manifest.db")
+    assert con.execute("SELECT COUNT(*) FROM Files WHERE domain NOT LIKE '%viber%'").fetchone()[0] == others_before  # nothing else touched
+    con.close()
+
+
+def test_app_checks(env):
+    _, transfer, demo, _, _ = env
+    d = demo.DemoDevices()
+    d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
+    ok = asyncio.run(transfer.preflight(d, demo.DEMO_UDID, demo.DEMO_UDID_2, "app", "com.viber"))
+    assert ok["ok"], ok["checks"]
+    assert ok["app"]["name"] == "Viber" and "AppDomainGroup-group.viber.share.container" in ok["app"]["plan"]["domains"]
+    tg = asyncio.run(transfer.preflight(d, demo.DEMO_UDID, demo.DEMO_UDID_2, "app", "ph.telegra.Telegraph"))
+    assert not tg["ok"] and any("keeps your chats online" in c["text"] for c in tg["checks"])
+    shared = asyncio.run(transfer.preflight(d, demo.DEMO_UDID, demo.DEMO_UDID_2, "app", "com.example.messenger"))
+    assert any("shares some data with Photo Studio" in c["text"] for c in shared["checks"])
+
+
+def test_demo_app_transfer_runs(env):
+    paths, transfer, demo, _, _ = env
+    d = demo.DemoDevices()
+    d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
+
+    class J:
+        def update(self, progress=None, detail=None):
+            pass
+
+    r = asyncio.run(d.demo_transfer(J(), demo.DEMO_UDID, demo.DEMO_UDID_2, "app", "", "com.viber"))
+    assert r["files"] >= 2 and "open Viber and sign in" in r["next"]
+    assert not (paths.BACKUPS / transfer.WORK_FOLDER).exists()

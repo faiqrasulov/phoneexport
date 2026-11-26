@@ -902,8 +902,30 @@ function savedToast(title, path) {
 const XFER_MODES = [
   ["whatsapp", "whatsapp", "WhatsApp", "Chats, photos and voice notes. Everything else on the receiving iPhone stays as it is."],
   ["whatsapp_business", "whatsapp", "WhatsApp Business", "Same, for the WhatsApp Business app."],
+  ["app", "chatapps", "Another app", "Viber, WeChat, LINE, Kik and more: that app's data only. Everything else stays as it is."],
   ["everything", "transfer", "Everything", "Make the receiving device a copy of the sending one: apps, photos, messages, settings."],
 ];
+const xferLabel = (X) => (X.mode === "app" ? ((X.apps || []).find((a) => a.bundle === X.app) || {}).name || "the app" : (XFER_MODES.find((m) => m[0] === X.mode) || [])[2]);
+/* the app picker for "Another app": chat apps first, with how much data each has and whether the other phone has it */
+function xferAppPicker(X, from, to) {
+  if (!from) return "";
+  const key = `${X.from}|${X.to}`;
+  if (X.appsFor !== key) {
+    X.appsFor = key; X.apps = null;
+    api(`/api/transfer/apps?source=${encodeURIComponent(X.from)}&target=${encodeURIComponent(X.to || "")}`)
+      .then((r) => { if (state.xfer.appsFor !== key) return; X.apps = r.apps;
+        if (!X.apps.some((a) => a.bundle === X.app)) X.app = (X.apps.find((a) => a.chat && a.on_target && !a.note) || X.apps.find((a) => !a.note) || {}).bundle || null;
+        if (state.page === "transfer") renderTransfer(); })
+      .catch((e) => { X.apps = []; X.appsError = e.message; if (state.page === "transfer") renderTransfer(); });
+  }
+  if (!X.apps) return `<div class="card app-pick">${loading(`Reading the apps on ${from.name}… this can take a minute.`)}</div>`;
+  if (!X.apps.length) return `<div class="card app-pick muted">${esc(X.appsError || `No apps found on ${from.name}.`)}</div>`;
+  const opt = (a) => `<option value="${esc(a.bundle)}"${a.bundle === X.app ? " selected" : ""}>${esc(a.name)} · ${esc(fmtBytes(a.data_bytes))}${a.note ? ` · ${esc(a.note)}` : !a.on_target && to ? ` · not on ${esc(to.name)} yet` : ""}</option>`;
+  const chats = X.apps.filter((a) => a.chat), others = X.apps.filter((a) => !a.chat);
+  return `<div class="card app-pick"><label class="small muted" for="xapp">App to move</label>
+    <select id="xapp" class="search" data-xapp="1">${chats.length ? `<optgroup label="Chat apps">${chats.map(opt).join("")}</optgroup>` : ""}${others.length ? `<optgroup label="Other apps">${others.map(opt).join("")}</optgroup>` : ""}</select>
+    <p class="muted small" style="margin:8px 0 0">Install the app on ${esc(to ? to.name : "the receiving device")} first, but don't sign in yet. Telegram needs no moving (its chats are online); Signal can only be moved with Signal's own transfer.</p></div>`;
+}
 function deviceTile(d, role) {
   if (!d) return `<div class="dev-tile empty-tile">${deviceArt("", true, 46)}<div><b>${role}</b><div class="muted small">Connect a device</div></div></div>`;
   return `<div class="dev-tile">${deviceArt("", d.state !== "ready", 46, wallFor(d))}<div><div class="muted small">${role}</div><b>${esc(d.name)}</b><div class="muted small">${esc(d.model || "")} · iOS ${esc(d.ios || "?")}</div>
@@ -925,28 +947,28 @@ async function renderTransfer() {
     checkHtml = `<div class="checklist">${X.check.checks.map((c) => `<div class="ck lvl-${c.level}"><span>${ico[c.level]}</span>${esc(c.text)}</div>`).join("")}</div>
       <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn primary" data-action="xfer-start" ${X.check.ok && !running ? "" : "disabled"}>${running ? '<span class="spin"></span> Moving…' : "Start transfer"}</button></div>`;
   }
-  main.innerHTML = pageHead("transfer", "Transfer", `Move WhatsApp or everything from one iPhone or iPad to another, with both connected to this ${PC}.`) +
+  main.innerHTML = pageHead("transfer", "Transfer", `Move WhatsApp, another app's data, or everything from one iPhone or iPad to another, with both connected to this ${PC}.`) +
     (devs.length < 2 ? `<div class="card loc" style="margin-bottom:14px">${deviceArt("", true, 40)}${deviceArt("", true, 40)}<div><b>Connect both devices</b><div class="muted small">Plug the sending and the receiving iPhone (or iPad) into this ${PC}, unlock both and tap Trust on each. ${devs.length} connected now.</div></div></div>` : "") +
-    `<h2 class="step-h"><span>1</span> What to move</h2><div class="mode-list">${modes}</div>
+    `<h2 class="step-h"><span>1</span> What to move</h2><div class="mode-list">${modes}</div>${X.mode === "app" ? xferAppPicker(X, from, to) : ""}
     <h2 class="step-h"><span>2</span> From and to</h2>
     <div class="xfer-row">${deviceTile(from, "From")}${pick("from", X.from)}<button class="btn swap" data-action="xfer-swap" title="Swap" ${devs.length < 2 ? "disabled" : ""}>⇄</button>${deviceTile(to, "To")}${pick("to", X.to)}</div>
     <h2 class="step-h"><span>3</span> Check, then start</h2>
     <div class="card"><div class="row"><b>Before anything is changed</b><span class="spacer"></span>
-      <button class="btn" data-action="xfer-check" ${from && to && from.udid !== to.udid ? "" : "disabled"}>Check both devices</button></div>
+      <button class="btn" data-action="xfer-check" ${from && to && from.udid !== to.udid && (X.mode !== "app" || X.app) ? "" : "disabled"}>Check both devices</button></div>
       <p class="muted small" style="margin:6px 0 10px">PhoneHarbor checks both devices first, makes a safety backup of the receiving device, and only then moves anything.</p>${checkHtml}</div>
     <p class="muted small" style="margin-top:12px">Tip: between two iPhones, WhatsApp can also move chats by itself over Wi-Fi (WhatsApp › Settings › Chats › Transfer Chats).</p>`;
 }
 async function runXferCheck() {
   const X = state.xfer; X.checking = true; X.check = null; renderTransfer();
-  try { X.check = await post("/api/transfer/check", { source: X.from, target: X.to, mode: X.mode }); }
+  try { X.check = await post("/api/transfer/check", { source: X.from, target: X.to, mode: X.mode, app: X.mode === "app" ? X.app : null }); }
   catch (e) { X.check = { ok: false, checks: [{ level: "error", text: e.message }] }; }
   X.checking = false; renderTransfer();
 }
 function confirmXfer() {
   const X = state.xfer; const c = X.check; const t = c.target; const s = c.source;
   const everything = X.mode === "everything";
-  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("warning", 42)}<h2 style="margin:0">${everything ? `Replace everything on ${esc(t.name)}?` : `Move ${esc(XFER_MODES.find((m) => m[0] === X.mode)[2])} to ${esc(t.name)}?`}</h2></div>
-    <p>${everything ? `All data on <b>${esc(t.name)}</b> is replaced by the data from <b>${esc(s.name)}</b>.` : `${esc(XFER_MODES.find((m) => m[0] === X.mode)[2])} on <b>${esc(t.name)}</b> is replaced by the one from <b>${esc(s.name)}</b>. Its other data stays.`}
+  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("warning", 42)}<h2 style="margin:0">${everything ? `Replace everything on ${esc(t.name)}?` : `Move ${esc(xferLabel(X))} to ${esc(t.name)}?`}</h2></div>
+    <p>${everything ? `All data on <b>${esc(t.name)}</b> is replaced by the data from <b>${esc(s.name)}</b>.` : `${esc(xferLabel(X))} on <b>${esc(t.name)}</b> is replaced by the one from <b>${esc(s.name)}</b>. Its other data stays.`}
       A safety backup of ${esc(t.name)} is made first. ${esc(t.name)} restarts at the end.</p>
     <form id="xform">${everything && s.encrypted ? `<label class="small muted">Backup password of ${esc(s.name)}</label><input type="password" id="xpw" autocomplete="off">` : ""}
       <label class="small muted">Type <b>${esc(t.name)}</b> to confirm</label><input id="xname" autocomplete="off" placeholder="${esc(t.name)}">
@@ -957,7 +979,7 @@ function confirmXfer() {
     ev.preventDefault();
     const pw = $("#xpw") ? $("#xpw").value : null;
     hideModal();
-    try { watchJob(await post("/api/transfer/start", { source: X.from, target: X.to, mode: X.mode, confirm: name.value, password: pw })); renderTransfer(); }
+    try { watchJob(await post("/api/transfer/start", { source: X.from, target: X.to, mode: X.mode, app: X.mode === "app" ? X.app : null, confirm: name.value, password: pw })); renderTransfer(); }
     catch (e) { if (e.data && e.data.needs_pro) { showPro(e.data); return; } showModal(`<h2 style="margin-top:0">The transfer did not start</h2><p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`); }
   };
 }
@@ -1497,6 +1519,7 @@ document.addEventListener("change", (e) => {
   const o = e.target.closest("[data-opt]"); if (o) state.opts[o.dataset.opt] = o.checked;
   const m = e.target.closest("[data-mopt]"); if (m && isChatPage()) chatSlot()[m.dataset.mopt] = m.checked;
   const xp = e.target.closest("[data-xpick]"); if (xp) { state.xfer[xp.dataset.xpick] = xp.value; state.xfer.check = null; renderTransfer(); }
+  const xa = e.target.closest("[data-xapp]"); if (xa) { state.xfer.app = xa.value; state.xfer.check = null; renderTransfer(); }
   const vopt = e.target.closest("[data-vopt]"); if (vopt && state.data.appView) state.data.appView[vopt.dataset.vopt] = vopt.checked;
   const copt = e.target.closest("[data-copt]"); if (copt) { state.conv[copt.dataset.copt] = copt.checked; renderConvert(); }
   const dopt = e.target.closest("[data-dopt]"); if (dopt) { state.data[dopt.dataset.dopt] = dopt.checked; if (isDataPage()) renderData(); }

@@ -477,7 +477,12 @@ class DemoDevices:
         ("Fitness Log", "com.example.fitness", "7.0", 120, 88), ("Weather Today", "com.example.weather", "4.4", 61, 23),
         ("Video Call", "com.example.videocall", "11.2", 301, 450), ("Shopping", "com.example.shop", "20.1", 198, 640),
         ("WhatsApp", "net.whatsapp.WhatsApp", "25.30", 180, 900),
+        ("Viber", "com.viber", "24.9", 210, 640), ("Telegram", "ph.telegra.Telegraph", "11.3", 160, 1900),
     ]
+    GROUPS = {"net.whatsapp.WhatsApp": ["group.net.whatsapp.WhatsApp.shared"], "com.viber": ["group.viber.share.container"],
+              "ph.telegra.Telegraph": ["group.ph.telegra.Telegraph"],
+              "com.example.messenger": ["group.com.example.messenger", "group.com.example.family"],
+              "com.example.photostudio": ["group.com.example.family"]}
     COLORS = [(31, 122, 140), (225, 125, 60), (88, 86, 214), (52, 168, 83), (219, 68, 85), (255, 179, 0), (0, 150, 136), (121, 85, 72)]
 
     def __init__(self) -> None:
@@ -524,6 +529,9 @@ class DemoDevices:
         self.trusted.add(udid)
         return {"paired": True, "name": DEMO_PHONES.get(udid, {}).get("name")}
 
+    async def app_groups(self, udid: str) -> dict[str, list[str]]:
+        return {b: list(g) for b, g in self.GROUPS.items()}
+
     async def wifi_setting(self, udid: str) -> dict[str, Any]:
         return {"enabled": self.wifi.get(udid, False)}
 
@@ -544,9 +552,11 @@ class DemoDevices:
 
     async def apps(self, udid: str) -> list[dict[str, Any]]:
         self._check(udid)
-        if udid == DEMO_UDID_2:  # the new phone: WhatsApp installed, nothing set up
-            return [{"bundle_id": "net.whatsapp.WhatsApp", "name": "WhatsApp", "version": "25.30", "app_bytes": 180_000_000,
-                     "data_bytes": 2_000_000, "total_bytes": 182_000_000, "file_sharing": False}]
+        if udid == DEMO_UDID_2:  # the new phone: a few apps installed, none set up yet
+            fresh = [("WhatsApp", "net.whatsapp.WhatsApp", "25.30", 180), ("Viber", "com.viber", "24.9", 210),
+                     ("Telegram", "ph.telegra.Telegraph", "11.3", 160), ("Messenger Pro", "com.example.messenger", "24.3", 412)]
+            return [{"bundle_id": b, "name": n, "version": v, "app_bytes": a * 1_000_000, "data_bytes": 2_000_000,
+                     "total_bytes": a * 1_000_000 + 2_000_000, "file_sharing": False} for n, b, v, a in fresh]
         out = [{"bundle_id": b, "name": n, "version": v, "app_bytes": a * 1_000_000, "data_bytes": d * 1_000_000,
                 "total_bytes": (a + d) * 1_000_000, "file_sharing": b == "com.example.docs"} for n, b, v, a, d in self.APPS]
         return sorted(out, key=lambda x: x["total_bytes"], reverse=True)
@@ -615,11 +625,12 @@ class DemoDevices:
             _strip_whatsapp(folder)
         return {"folder": str(folder), "encrypted": False, "location": backups.describe_location(root)["name"]}
 
-    async def demo_transfer(self, job: Job, source: str, target: str, mode: str, password: str = "") -> dict[str, Any]:
-        """Runs the real checks and the real WhatsApp merge on sample backups; only the restore onto the phone is pretend."""
+    async def demo_transfer(self, job: Job, source: str, target: str, mode: str, password: str = "",
+                            app: Optional[str] = None) -> dict[str, Any]:
+        """Runs the real checks and the real app-data merge on sample backups; only the restore onto the phone is pretend."""
         from . import settings, transfer
 
-        check = await transfer.preflight(self, source, target, mode)
+        check = await transfer.preflight(self, source, target, mode, app)
         if not check["ok"]:
             raise UserFacingError(next(c["text"] for c in check["checks"] if c["level"] == "error"))
         root = settings.backup_root()
@@ -634,13 +645,19 @@ class DemoDevices:
         await self.demo_backup(job, target, root, (30, 60), f"Safety backup of {t_name}")
         work_root = root / transfer.WORK_FOLDER
         transfer._clone_backup(root / target, work_root / target)
+        if mode == "app":
+            bundle, label, domains = app, check["app"]["name"], check["app"]["plan"]["domains"]
+            sign_in = f"When {t_name} has restarted, open {label} and sign in with the same account."
+        else:
+            bundle, label, domains = transfer.WHATSAPP_BUNDLES[mode], transfer.APP_LABELS[mode], None
+            sign_in = f"When {t_name} has restarted, open {label} and verify the same phone number."
         try:
-            merged = transfer.merge_app_data(root / source, work_root / target, transfer.WHATSAPP_BUNDLES[mode])
-            await _pretend_restore(job, (65, 100), f"Moving {transfer.APP_LABELS[mode]} onto {t_name}")
+            merged = transfer.merge_app_data(root / source, work_root / target, bundle, domains, label)
+            await _pretend_restore(job, (65, 100), f"Moving {label} onto {t_name}")
         finally:
             shutil.rmtree(work_root, ignore_errors=True)
         return {"mode": mode, "source": s_name, "target": t_name, "safety_backup": str(root / target), "files": merged["files_copied"],
-                "next": f"When {t_name} has restarted, open {transfer.APP_LABELS[mode]} and verify the same phone number."}
+                "next": sign_in}
 
     def _docs(self) -> Path:
         d = paths.APP_SUPPORT / "demo-app-docs"

@@ -87,6 +87,7 @@ class TransferBody(BaseModel):
     mode: str  # whatsapp | whatsapp_business | everything
     password: Optional[str] = None
     confirm: Optional[str] = None  # the receiving device's name, typed by the user
+    app: Optional[str] = None  # bundle id, for mode "app"
 
 
 class MediaCopy(BaseModel):
@@ -608,13 +609,26 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     # ---------------- phone-to-phone transfer
     def _mode(mode: str) -> str:
-        if mode not in ("whatsapp", "whatsapp_business", "everything"):
+        if mode not in ("whatsapp", "whatsapp_business", "everything", "app"):
             raise UserFacingError("Unknown kind of transfer.")
         return mode
 
     @app.post("/api/transfer/check")
     async def transfer_check(body: TransferBody):
-        return await transfer.preflight(devices, body.source, body.target, _mode(body.mode))
+        return await transfer.preflight(devices, body.source, body.target, _mode(body.mode), body.app)
+
+    @app.get("/api/transfer/apps")
+    async def transfer_apps(source: str, target: str = ""):
+        """Apps that could be moved, chat apps first: name, data size, whether the receiving device has it too."""
+        chat = {b: name for name, ids in expert.CHAT_APPS.items() for b in ids if not b.startswith("group.")}
+        s_apps = await devices.apps(source)
+        t_apps = {a["bundle_id"] for a in await devices.apps(target)} if target else set()
+        out = [{"bundle": a["bundle_id"], "name": a["name"], "data_bytes": a.get("data_bytes") or 0,
+                "on_target": a["bundle_id"] in t_apps, "chat": a["bundle_id"] in chat,
+                "note": transfer.NOT_MOVABLE_SHORT.get(a["bundle_id"])}
+               for a in s_apps if a["bundle_id"] not in transfer.WHATSAPP_BUNDLES.values()]
+        out.sort(key=lambda a: (not a["chat"], -a["data_bytes"]))
+        return {"apps": out}
 
     @app.post("/api/transfer/start")
     async def transfer_start(body: TransferBody):
@@ -624,18 +638,18 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
             raise UserFacingError("A transfer is already running.")
         if jobs.running("backup", body.source) or jobs.running("backup", body.target):
             raise UserFacingError("One of these devices is being backed up. Start the transfer when that has finished.")
-        check = await transfer.preflight(devices, body.source, body.target, mode)
+        check = await transfer.preflight(devices, body.source, body.target, mode, body.app)
         if not check["ok"]:
             raise UserFacingError(next(c["text"] for c in check["checks"] if c["level"] == "error"))
         name = check["target"]["name"]
         if (body.confirm or "").strip().casefold() != name.strip().casefold():
             raise UserFacingError(f"Type the receiving device's name exactly (“{name}”) to confirm.")
-        label = "everything" if mode == "everything" else transfer.APP_LABELS[mode]
+        label = "everything" if mode == "everything" else check["app"]["name"] if mode == "app" else transfer.APP_LABELS[mode]
         title = f"Moving {label} from {check['source']['name']} to {name}"
         if demo:
-            work = lambda j: devices.demo_transfer(j, body.source, body.target, mode, body.password or "")  # noqa: E731
+            work = lambda j: devices.demo_transfer(j, body.source, body.target, mode, body.password or "", body.app)  # noqa: E731
         else:
-            work = lambda j: transfer.run_transfer(j, devices, body.source, body.target, mode, body.password or "")  # noqa: E731
+            work = lambda j: transfer.run_transfer(j, devices, body.source, body.target, mode, body.password or "", body.app)  # noqa: E731
         return jobs.start("transfer", title, work, body.target).to_dict()
 
     # ---------------- converter

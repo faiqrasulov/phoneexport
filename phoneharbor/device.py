@@ -82,6 +82,7 @@ class DeviceManager:
         self._thumb_slots = asyncio.Semaphore(4)
         self._backup_estimate: dict[str, Optional[float]] = {}  # GB, known once the storage page has been opened
         self._trash: dict[str, dict[str, Any]] = {}  # Recently Deleted ids per phone
+        self._groups_cache: dict[str, tuple[float, dict[str, list[str]]]] = {}
         self._apps_cache: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._apps_locks: dict[str, asyncio.Lock] = {}
         self._photo_index: dict[str, dict[str, dict[str, Any]]] = {}
@@ -322,6 +323,26 @@ class DeviceManager:
             out = await self._read_apps(udid)
             self._apps_cache[udid] = (time.monotonic(), out)
             return out
+
+    async def app_groups(self, udid: str) -> dict[str, list[str]]:
+        """Each installed app's shared ("group") data containers, from the apps' own entitlements. Used to know which
+        backup areas belong to one app when only that app's data is moved."""
+        cached = self._groups_cache.get(udid)
+        if cached and time.monotonic() - cached[0] < 300:
+            return cached[1]
+        ld = await self.paired_lockdown(udid)
+
+        async def read():
+            async with InstallationProxyService(ld) as ip:
+                return await ip.get_apps(application_type="User", calculate_sizes=False)
+
+        raw = await answer(read(), 120) or {}
+        out = {}
+        for bid, a in raw.items():
+            groups = ((a.get("Entitlements") or {}).get("com.apple.security.application-groups")) or []
+            out[bid] = [g for g in groups if isinstance(g, str)]
+        self._groups_cache[udid] = (time.monotonic(), out)
+        return out
 
     async def _read_apps(self, udid: str) -> list[dict[str, Any]]:
         ld = await self.paired_lockdown(udid)
