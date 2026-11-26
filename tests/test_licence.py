@@ -102,3 +102,18 @@ def test_server_answers_402_for_pro_actions(lic):
         assert c.get("/api/licence", headers=h).json()["shop_open"] is True
         r = c.post("/api/devices/x/backup", headers=h)  # backups stay free: no 402
         assert r.status_code != 402
+
+
+def test_activation_never_sends_the_computer_name(lic, monkeypatch):
+    import platform
+    import re
+
+    sent = []
+    monkeypatch.setattr(lic, "_polar", lambda action, body: sent.append(body) or {"id": "act_1"})
+    monkeypatch.setattr(platform, "node", lambda: "Saidas-MacBook-Air")  # what a real Mac would say
+    lic.activate("PH-ABCDEF-123456")
+    label = sent[0]["label"]
+    assert "Saida" not in label and re.fullmatch(r"(Mac|Windows PC) · [0-9A-F]{4}", label), label
+    lic.deactivate()
+    lic.activate("PH-ABCDEF-123456")
+    assert sent[-1]["label"] == label  # the same computer keeps the same label, so the buyer can tell seats apart

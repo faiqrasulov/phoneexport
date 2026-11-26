@@ -12,14 +12,13 @@ from __future__ import annotations
 
 import json
 import logging
-import platform
 import re
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
-from . import settings
+from . import settings, system
 from .errors import UserFacingError
 
 log = logging.getLogger(__name__)
@@ -103,6 +102,21 @@ def _polar(action: str, body: dict[str, Any]) -> dict[str, Any]:
                               "after that, Pro works offline.") from exc
 
 
+def activation_label() -> str:
+    """How this computer is named in the buyer's shop account: "Mac · 7F3A" or "Windows PC · 7F3A".
+    Never the computer's own name (it often contains the owner's name); the 4 characters are a random id made
+    once per installation, so the buyer can still tell two Macs apart when freeing a seat."""
+    import secrets
+
+    data = settings.load()
+    install_id = data.get("install_id")
+    if not (isinstance(install_id, str) and re.fullmatch(r"[0-9A-F]{4}", install_id)):
+        install_id = secrets.token_hex(2).upper()
+        data["install_id"] = install_id
+        settings.save(data)
+    return f"{'Windows PC' if system.IS_WINDOWS else 'Mac'} · {install_id}"
+
+
 def activate(key: str) -> dict[str, Any]:
     """Check the key with Polar once and remember it on this computer."""
     key = (key or "").strip()
@@ -110,7 +124,7 @@ def activate(key: str) -> dict[str, Any]:
         raise UserFacingError("That doesn't look like a PhoneHarbor key. Copy it from the email the shop sent you.")
     if not POLAR_ORG_ID:
         raise UserFacingError("Pro keys can't be activated yet: the shop opens when the beta ends.")
-    answer = _polar("activate", {"key": key, "organization_id": POLAR_ORG_ID, "label": platform.node()[:100] or "Computer"})
+    answer = _polar("activate", {"key": key, "organization_id": POLAR_ORG_ID, "label": activation_label()})
     data = settings.load()
     data["licence"] = {"key": key, "activation_id": answer.get("id"), "since": datetime.now(timezone.utc).isoformat()}
     settings.save(data)

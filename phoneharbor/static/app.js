@@ -108,6 +108,14 @@ function renderSide() {
   $("#demo-badge").hidden = !DEMO;
 }
 
+/* sizes in the unit people expect: 1.2 GB, 850 MB, 12 KB (never "0 GB") */
+function fmtBytes(n) {
+  if (n == null) return "–";
+  if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e11 ? 0 : n >= 1e10 ? 1 : 2)} GB`;
+  if (n >= 1e6) return `${Math.round(n / 1e6)} MB`;
+  return `${Math.max(1, Math.round(n / 1e3))} KB`;
+}
+
 /* over Wi-Fi only (no cable): pymobiledevice3 reports the connection as "Network" */
 const onWifi = (d) => !!d && /network|wifi/i.test(String(d.connection || ""));
 
@@ -251,7 +259,7 @@ async function renderBackups() {
   const rows = B.backups.map((b) => `<tr>
       <td><div class="row" style="flex-wrap:nowrap">${icon(b.source === "finder" ? "mac" : b.place && b.place !== "This " + PC ? "drive" : "backups", 34)}<div><b>${esc(b.name)}</b><div class="muted small">${esc(b.model)} · iOS ${esc(b.ios || "?")}${b.place ? " · " + esc(b.place) : ""}</div></div></div></td>
       <td>${esc(fmtDate(b.date))}<div class="muted small">${esc(ago(b.date))}</div></td>
-      <td class="num">${b.size_gb != null ? esc(b.size_gb) + " GB" : "–"}</td>
+      <td class="num">${b.size_bytes != null ? esc(fmtBytes(b.size_bytes)) : "–"}</td>
       <td>${b.encrypted == null ? "" : b.encrypted ? '<span class="badge">🔒 Encrypted</span>' : '<span class="badge">Not encrypted</span>'} <span class="badge ${b.source === "phoneharbor" ? "brand" : ""}">${b.sample ? "Data only · can't restore" : b.source === "phoneharbor" ? "PhoneHarbor" : APPLE_APP}</span>${b.complete ? "" : ' <span class="badge">Incomplete</span>'}</td>
       <td class="num"><button class="btn small" data-action="open-chats" data-source="messages" data-path="${esc(b.path)}" ${b.complete ? "" : "disabled"}>Messages</button>
         <button class="btn small" data-action="open-chats" data-source="whatsapp" data-path="${esc(b.path)}" ${b.complete ? "" : "disabled"}>WhatsApp</button>
@@ -1096,7 +1104,7 @@ document.addEventListener("click", async (e) => {
       const b = (state.backups.backups || []).find((x) => x.path === btn.dataset.path);
       if (!b) return;
       showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("warning", 42)}<h2 style="margin:0">Delete this backup?</h2></div>
-        <p><b>${esc(b.name)}</b> · ${esc(fmtDate(b.date))}${b.size_gb != null ? ` · ${esc(b.size_gb)} GB` : ""}${b.sample ? " · data only" : ""}</p>
+        <p><b>${esc(b.name)}</b> · ${esc(fmtDate(b.date))}${b.size_bytes != null ? ` · ${esc(fmtBytes(b.size_bytes))}` : ""}${b.sample ? " · data only" : ""}</p>
         <ul class="small"><li>It moves to the <b>${BIN}</b>, so you can put it back until you empty the ${BIN}.</li>
         <li>The space comes back when you empty the ${BIN}.</li>
         ${b.complete && !b.sample ? "<li>Without it, this iPhone can't be restored from this backup. Nothing on the iPhone itself changes.</li>" : "<li>Nothing on the iPhone changes.</li>"}

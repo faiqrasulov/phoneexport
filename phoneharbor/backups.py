@@ -22,7 +22,7 @@ from .models import marketing_name
 
 log = logging.getLogger(__name__)
 
-_size_cache: dict[str, tuple[float, Optional[float]]] = {}
+_size_cache: dict[str, tuple[float, Optional[int]]] = {}  # folder → (change stamp, bytes)
 FOLDER_ON_DRIVE = "PhoneHarbor Backups"
 SAMPLE_MARKER = "PhoneHarbor Sample.json"  # marks a sample backup: for reading only, never for restoring
 # Space a backup must always leave free. macOS slows down and apps fail when its own disk gets close to full,
@@ -358,7 +358,7 @@ def read_backup(folder: Path, source: str) -> Optional[dict[str, Any]]:
     }
 
 
-async def _size_gb(folder: Path) -> Optional[float]:
+async def _size_bytes(folder: Path) -> Optional[int]:
     key = str(folder)
     try:
         stamp = max((folder / n).stat().st_mtime for n in ("Status.plist", "Info.plist") if (folder / n).exists())
@@ -368,9 +368,12 @@ async def _size_gb(folder: Path) -> Optional[float]:
     if cached and cached[0] == stamp:
         return cached[1]
     used = await asyncio.to_thread(system.folder_size, folder)
-    size = round(used / 1e9, 2) if used is not None else None
-    _size_cache[key] = (stamp, size)
-    return size
+    _size_cache[key] = (stamp, used)
+    return used
+
+
+def _gb(n: Optional[int]) -> Optional[float]:
+    return round(n / 1e9, 2) if n is not None else None
 
 
 def sample_root() -> Path:
@@ -408,9 +411,9 @@ async def list_backups() -> dict[str, Any]:
         finder_access = "none"
     except PermissionError:
         finder_access = "denied"
-    sizes = await asyncio.gather(*(_size_gb(Path(b["path"])) for b in found))
+    sizes = await asyncio.gather(*(_size_bytes(Path(b["path"])) for b in found))
     for b, s in zip(found, sizes):
-        b["size_gb"] = s
+        b["size_bytes"], b["size_gb"] = s, _gb(s)  # bytes, so a small backup shows as MB instead of "0 GB"
     found.sort(key=lambda b: b["date"] or "", reverse=True)
     return {
         "backups": found,
