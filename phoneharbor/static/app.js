@@ -34,7 +34,9 @@ function friendlyPath(p) {
   if (!p) return "";
   const home = state.about && state.about.home;
   let rest = p;
-  if (home && (p.startsWith(home + "/") || p.startsWith(home + "\\"))) rest = p.slice(home.length + 1);
+  const win = p.includes("\\");  // Windows paths ignore letter case
+  const same = (a, b) => (win ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (home && p.length > home.length + 1 && same(p.slice(0, home.length), home) && "/\\".includes(p[home.length])) rest = p.slice(home.length + 1);
   const parts = rest.split(/[\\/]+/).filter(Boolean);
   if (rest === p && parts[0] === "Volumes" && parts.length > 1) parts.shift();  // an external drive: its name first
   if (!parts.length) return p;
@@ -389,7 +391,7 @@ function visiblePhotos() {
   const list = state.photoFilter === "deleted" ? all.filter((p) => !p.live_motion && p.deleted)
     : all.filter((p) => !p.live_motion && !p.deleted && (state.photoFilter === "all" || p.kind === state.photoFilter));
   if (!list.some((p) => p.date)) return list;  // no dates (yet): the camera roll's own order
-  const t = (p) => (p.date ? Date.parse(p.date) || 0 : -1);
+  const t = (p) => (p.t !== undefined ? p.t : (p.t = p.date ? Date.parse(p.date) || 0 : -1));  // parsed once per photo
   return [...list].sort((a, b) => t(b) - t(a));  // newest first; undated ones at the end
 }
 /* the grid with a heading per month (once dates are known) */
@@ -466,7 +468,7 @@ async function watchDeleted(udid) {
     if (r.ready && r.dated && state.photosDated !== `${udid}|${r.dated}`) {  // when each photo was taken: month headings
       try {
         const dd = (await api(`/api/devices/${encodeURIComponent(udid)}/photos/dates`)).dates || {};
-        if (state.photosFor === udid) { for (const p of state.photos) if (dd[p.id]) p.date = dd[p.id]; state.photosDated = `${udid}|${r.dated}`; }
+        if (state.photosFor === udid) { for (const p of state.photos) if (dd[p.id]) { p.date = dd[p.id]; delete p.t; } state.photosDated = `${udid}|${r.dated}`; }
       } catch (_) {}
     }
     if (state.page === "photos") renderPhotos();
@@ -670,10 +672,13 @@ async function renderChats(page) {
   box.oninput = () => { M.query = box.value; const pos = box.selectionStart; renderChats(page); const nb = $("#chatq"); nb.focus(); nb.setSelectionRange(pos, pos); };
   const convo = $("#convo"); stickToEnd(convo);
   // open the newest conversation by itself, once per opened backup (like the Messages app)
-  if (!M.chatId && !M.autoOpened && chats.length && !q) {
-    M.autoOpened = true;
+  if (!M.chatId && !M.autoOpened && !M.autoPending && chats.length && !q) {
+    M.autoPending = true;
     const newest = chats.reduce((a, c) => ((c.last || "") > (a.last || "") ? c : a), chats[0]);
-    setTimeout(() => { if (state.page === page && chatSlot(page) === M && !M.chatId) openChat(newest.id); }, 0);
+    setTimeout(() => {
+      M.autoPending = false;
+      if (state.page === page && chatSlot(page) === M && !M.chatId) { M.autoOpened = true; openChat(newest.id); }
+    }, 0);
   }
 }
 /* keep a conversation scrolled to its newest message while its photos load, unless the reader scrolled up */
@@ -708,6 +713,7 @@ function showChatExport(ids) {
     <div><label class="toggle"><input type="checkbox" data-mopt="attachments" ${M.attachments ? "checked" : ""}> Include photos &amp; files</label></div>
     <div style="margin-top:6px"><label class="toggle"><input type="checkbox" data-mopt="makePdf" ${M.makePdf ? "checked" : ""}> Also make a PDF${one ? "" : " of each conversation"}</label></div>
     <div class="row" style="margin-top:18px"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-action="export-messages">Export</button></div></div>`);
+  const go = $("#modal .btn.primary"); if (go) go.focus();
 }
 function convoHtml(msgs) {
   const M = chatSlot();
@@ -727,12 +733,14 @@ function convoHtml(msgs) {
 function showDataExport() {
   const D = state.data;
   showModal(`<div id="data-export"><h2 style="margin-top:0">Export everything</h2>
-    <p class="muted">One folder you can open in any browser: contacts (.vcf), calendar (.ics), notes, calls, voicemail, memos and Safari${D.includeChats ? ", plus Messages and WhatsApp" : ""}.</p>
+    <p class="muted" id="data-export-what">${dataExportWhat()}</p>
     <div style="margin:12px 0">${destLine(D.dest || "", "choose-data-dest")}</div>
     <div><label class="toggle"><input type="checkbox" data-dopt="includeChats" ${D.includeChats ? "checked" : ""}> Include Messages &amp; WhatsApp</label></div>
     <div style="margin-top:6px"><label class="toggle"><input type="checkbox" data-dopt="makePdf" ${D.makePdf ? "checked" : ""}> Also make PDFs</label></div>
     <div class="row" style="margin-top:18px"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-action="export-data-all">Export</button></div></div>`);
+  const go = $("#modal .btn.primary"); if (go) go.focus();
 }
+const dataExportWhat = () => `One folder you can open in any browser: contacts (.vcf), calendar (.ics), notes, calls, voicemail, memos and Safari${state.data.includeChats ? ", plus Messages and WhatsApp" : ""}.`;
 /* ---- your data: contacts, calls, notes, voicemail, memos, calendar, Safari, Expert mode ---- */
 const isDataPage = () => state.page === "data" || state.page === "contacts";
 const DATA_TABS = ["contacts", "calls", "notes", "voicemail", "voicememos", "calendar", "reminders", "places", "health", "safari_history", "safari_bookmarks", "recover", "chatapps", "files"];
@@ -776,6 +784,7 @@ async function renderData() {
     ${pageHead("data", "Your data", `Everything in this backup, from contacts to every file`,
       `<button class="btn primary" data-action="data-export-dialog" ${exporting ? "disabled" : ""}>${exporting ? '<span class="spin"></span> Exporting…' : "Export everything…"}</button>`)}
     ${sourceBar("data")}
+    <div class="dest-under">${destLine(D.dest || "", "choose-data-dest")}</div>
     <div class="data-layout">${cats}<div id="dtab">${loading("Loading…")}</div></div>`;
   if (D.tab === "files") return renderFiles();
   if (D.tab === "recover") return renderRecover();
@@ -1267,7 +1276,7 @@ function onJobFinished(j) {
       (state.opening || {})[page] = false;
       if (info && !openStillWanted(info)) { closeQuietly("messages", j.result.session, null); render(); return; }  // the user moved on to another backup
       closeQuietly("messages", slot.session, j.result.session);  // the backup opened before: free its working copies
-      Object.assign(slot, { session: j.result.session, source: j.result.source, label: j.result.label, device: j.result.device, chats: j.result.chats, chatId: null, checked: new Set(), preview: null, query: "", dest: slot.dest || j.result.default_dest });
+      Object.assign(slot, { session: j.result.session, source: j.result.source, label: j.result.label, device: j.result.device, chats: j.result.chats, chatId: null, checked: new Set(), preview: null, query: "", autoOpened: false, exportIds: null, dest: slot.dest || j.result.default_dest });
       if (state.page === page) render();
     } else {
       const info = (state.openJobs || {})[j.id] || { kind: "messages" };
@@ -1604,7 +1613,7 @@ document.addEventListener("click", async (e) => {
     else if (act === "source-use") { const b = ((state.backups || {}).backups || []).find((x) => x.path === btn.dataset.path); hideModal(); if (b) useSource(srcFrom(b), isDataPage() || isChatPage() ? null : "data"); }
     else if (act === "source-unlock") { askSourcePassword(KIND_OF[state.page]); }
     else if (act === "source-retry") { delete (state.sourceError || {})[KIND_OF[state.page]]; render(); }
-    else if (act === "wa-switch") { const W = chatSlot("whatsapp"); W.wantSource = waWanted() === "whatsapp_business" ? "whatsapp" : "whatsapp_business"; (state.opening || {}).whatsapp = false; closeQuietly("messages", W.session, null); Object.assign(W, { session: null, chats: [], chatId: null, preview: null, checked: new Set() }); delete (state.sourceError || {}).whatsapp; render(); }
+    else if (act === "wa-switch") { const W = chatSlot("whatsapp"); W.wantSource = waWanted() === "whatsapp_business" ? "whatsapp" : "whatsapp_business"; (state.opening || {}).whatsapp = false; closeQuietly("messages", W.session, null); Object.assign(W, { session: null, chats: [], chatId: null, preview: null, checked: new Set(), autoOpened: false, exportIds: null }); delete (state.sourceError || {}).whatsapp; render(); }
     else if (act === "open-data") { const b = ((state.backups || {}).backups || []).find((x) => x.path === btn.dataset.path); if (b) useSource(srcFrom(b), "data"); }
     else if (act === "contacts-export") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: ["contacts"], dest: state.data.dest, include_chats: false, make_pdf: false })); }
     else if (act === "pro-info") showProInfo();
@@ -1614,7 +1623,7 @@ document.addEventListener("click", async (e) => {
     else if (act === "get-apple-devices") { await post("/api/open-apple-devices"); toast("Opened Apple Devices in the Microsoft Store. Install it, then plug in the iPhone."); }
     else if (act === "contacts-to-mac") { const r = await post(`/api/data/${state.data.session}/contacts-to-mac`); toast(`Opened ${r.count} contacts in ${ON_MAC ? "the Contacts app" : "your contacts app"}. Confirm the import there.`); }
     else if (act === "close-data") { showSourcePicker(); }
-    else if (act === "choose-data-dest") { const r = await post("/api/choose-folder"); if (r.path) { state.data.dest = r.path; if ($("#data-export")) showDataExport(); else renderData(); } }
+    else if (act === "choose-data-dest") { const r = await post("/api/choose-folder"); if (r.path) { state.data.dest = r.path; if ($("#data-export")) { showDataExport(); if (isDataPage()) renderData(); } else renderData(); } }
     else if (act === "data-export-dialog") { showDataExport(); }
     else if (act === "export-data-all") { hideModal(); watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: [], dest: state.data.dest, include_chats: state.data.includeChats, make_pdf: state.data.makePdf })); renderData(); }
     else if (act === "export-data-kind") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: [btn.dataset.kind], dest: state.data.dest, include_chats: false, make_pdf: state.data.makePdf })); renderData(); }
@@ -1666,7 +1675,7 @@ document.addEventListener("change", (e) => {
   const xa = e.target.closest("[data-xapp]"); if (xa) { state.xfer.app = state.xfer.otherApp = xa.value; state.xfer.check = null; renderTransfer(); }
   const vopt = e.target.closest("[data-vopt]"); if (vopt && state.data.appView) state.data.appView[vopt.dataset.vopt] = vopt.checked;
   const copt = e.target.closest("[data-copt]"); if (copt) { state.conv[copt.dataset.copt] = copt.checked; renderConvert(); }
-  const dopt = e.target.closest("[data-dopt]"); if (dopt) { state.data[dopt.dataset.dopt] = dopt.checked; if ($("#data-export")) showDataExport(); else if (isDataPage()) renderData(); }
+  const dopt = e.target.closest("[data-dopt]"); if (dopt) { state.data[dopt.dataset.dopt] = dopt.checked; const w = $("#data-export-what"); if (w) w.textContent = dataExportWhat(); else if (isDataPage()) renderData(); }
 });
 
 function toggleTile(t, shift) {
@@ -1684,11 +1693,14 @@ function toggleTile(t, shift) {
   if (b && !exporting) { b.disabled = !n; b.textContent = n ? `Copy ${n} to ${PC}` : "Select items to copy"; }
 }
 async function openChat(id) {
-  const M = chatSlot(); M.chatId = id; M.preview = null; render();
+  const M = chatSlot(); if (!M) return;
+  M.chatId = id; M.preview = null; render();
+  const here = () => M.chatId === id && chatSlot() === M;  // still this chat, on this page (not WhatsApp vs Messages)
   try {
     const r = await api(`/api/messages/${M.session}/chats/${id}?limit=400`);
-    if (M.chatId === id) { M.preview = r.messages; const c = $("#convo"); if (c) { c.innerHTML = convoHtml(r.messages); stickToEnd(c); } }
-  } catch (e) { const c = $("#convo"); if (c) c.innerHTML = errorBox(e.message, "go-" + state.page); }
+    if (M.chatId === id) M.preview = r.messages;
+    if (here()) { const c = $("#convo"); if (c) { c.innerHTML = convoHtml(r.messages); stickToEnd(c); } }
+  } catch (e) { if (here()) { const c = $("#convo"); if (c) c.innerHTML = errorBox(e.message, "go-" + state.page); } }
 }
 
 document.addEventListener("error", (e) => {

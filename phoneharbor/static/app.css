@@ -290,3 +290,5 @@ nav{min-height:0;overflow-y:auto}
 @media (max-width:980px){.hero{flex-direction:row;align-items:center}}
 @media (max-width:760px){.hero{flex-direction:column;align-items:flex-start}}
 @media (max-width:1000px){.data-layout{grid-template-columns:1fr}.data-cats{flex-direction:row;flex-wrap:wrap;position:static;gap:4px}.data-cats button{border:1px solid var(--line);padding:4px 9px}.data-cats .tile-ico{width:18px;height:18px}.cats-h{display:none}}
+.export-all{flex-wrap:nowrap}.export-all>div{flex:1 1 auto;min-width:0}.export-all>.btn{flex:none}
+@media (max-width:1000px){.export-all{flex-wrap:wrap}}

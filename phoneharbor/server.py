@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import secrets
 import shutil
@@ -112,6 +113,9 @@ class ConvertBody(BaseModel):
     photo_format: str = "jpeg"
     quality: int = 90
     video_preset: str = "1080p"
+
+
+IMAGE_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="chat-images")
 
 
 def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
@@ -436,7 +440,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     async def chat_image(sid: str, domain: str, rel: str, big: bool = False):
         """A photo inside a conversation, made small for the chat view (big=1 for the enlarged view)."""
         s = sessions.get(sid)
-        p, mime = await asyncio.to_thread(s.image_preview, domain, rel, big)
+        # Its own two threads: a chat full of photos coming into view must not hold up opening the next chat.
+        p, mime = await asyncio.get_running_loop().run_in_executor(IMAGE_POOL, s.image_preview, domain, rel, big)
         return FileResponse(p, media_type=mime, headers={"Cache-Control": "private, max-age=3600"})
 
     @app.post("/api/messages/{sid}/export")

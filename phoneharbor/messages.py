@@ -237,26 +237,42 @@ class ChatSession:
 
     def image_preview(self, domain: str, rel: str, big: bool = False) -> tuple[Path, str]:
         """A photo from these chats, small enough to show inside the conversation (HEIC becomes JPEG).
-        Only this app's own area of the backup, and only pictures."""
+        Only this app's own area of the backup, and only pictures. The full-size original is removed again as soon
+        as the small copy exists: an encrypted backup's photos don't pile up decrypted while someone scrolls."""
         allowed = {"MediaDomain"} if self.kind == "messages" else {getattr(self, "domain", "")}
         rel = rel or ""
-        if domain not in allowed or not rel or ".." in Path(rel).parts or Path(rel).suffix.lower() not in self.IMAGE_SUFFIXES:
+        if (domain not in allowed or not rel or ".." in Path(rel).parts or Path(rel).suffix.lower() not in self.IMAGE_SUFFIXES
+                or (self.kind == "messages" and not rel.startswith("Library/SMS/"))):
             raise UserFacingError("That picture is not part of these chats.")
         key = hashlib.sha1(f"{domain}/{rel}".encode()).hexdigest()[:16]
         view = self.workdir / "view"  # inside the session's folder, removed when the backup is closed
-        src = view / f"{key}{Path(rel).suffix.lower()}"
         out = view / f"{key}.{'big' if big else 'small'}.jpg"
-        with self.__dict__.setdefault("_img_lock", threading.Lock()):
-            if not src.exists() and not self.reader.extract(domain, rel, src, journal=False):
-                raise UserFacingError("That picture is not in this backup.")
-            if not out.exists():
-                system.convert_image(src, out, "jpeg", 82, 1600 if big else 480)
-        if out.exists():
-            return out, "image/jpeg"
-        plain = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
-        if src.suffix.lower() in plain:  # couldn't be made smaller: the picture as it is
-            return src, plain[src.suffix.lower()]
+        with self._image_lock(key):  # one picture at a time per picture; different pictures in parallel
+            if out.exists():
+                return out, "image/jpeg"
+            src = view / f"{key}{Path(rel).suffix.lower()}"
+            part = view / f"{key}.part{src.suffix}"
+            if not src.exists():
+                if not self.reader.extract(domain, rel, part, journal=False):
+                    part.unlink(missing_ok=True)
+                    raise UserFacingError("That picture is not in this backup.")
+                part.replace(src)  # only a complete copy ever has the final name
+            tmp = out.with_name(out.stem + ".part.jpg")
+            ok, _ = system.convert_image(src, tmp, "jpeg", 82, 1600 if big else 480)
+            if ok and tmp.exists():
+                tmp.replace(out)
+                src.unlink(missing_ok=True)
+                return out, "image/jpeg"
+            tmp.unlink(missing_ok=True)
+            plain = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
+            if src.suffix.lower() in plain:  # couldn't be made smaller: the picture as it is
+                return src, plain[src.suffix.lower()]
+            src.unlink(missing_ok=True)
         raise UserFacingError("That picture could not be shown.")
+
+    def _image_lock(self, key: str) -> threading.Lock:
+        with self.__dict__.setdefault("_img_guard", threading.Lock()):
+            return self.__dict__.setdefault("_img_locks", {}).setdefault(key, threading.Lock())
 
     def _open_db(self, path: Path) -> sqlite3.Connection:
         db = sqlite3.connect(system.ro_uri(path), uri=True, check_same_thread=False)
