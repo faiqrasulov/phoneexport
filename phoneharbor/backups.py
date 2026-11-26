@@ -160,7 +160,7 @@ def check_location(root: Path) -> None:
     """Refuse places a backup cannot work in, with a sentence that says what to do."""
     sr = sample_root().resolve()
     if root.resolve() == sr or sr in root.resolve().parents:
-        raise UserFacingError("That folder is only for sample backups. Choose another place for real backups.")
+        raise UserFacingError("That folder is only for data-only backups. Choose another place for real backups.")
     d = describe_location(root)
     if not d["connected"]:
         raise UserFacingError(f"The backup drive “{d['name']}” is not connected. Plug it in, or choose another place on the Backups page.")
@@ -235,7 +235,7 @@ async def run_backup(job: Job, devices, udid: str, root: Optional[Path] = None, 
     root = root or settings.backup_root()
     check_location(root)
     if (root / udid / SAMPLE_MARKER).exists():
-        raise UserFacingError("That folder holds a sample backup. Choose another backup place.")
+        raise UserFacingError("That folder holds a data-only backup. Choose another backup place.")
     location = describe_location(root)
     reserve = reserve_gb(location)
     folder = root / udid

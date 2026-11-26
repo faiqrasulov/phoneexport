@@ -135,7 +135,7 @@ class BackupReader:
         else:
             self.manifest = folder / "Manifest.db"
         if not self.manifest.exists():
-            raise UserFacingError("This backup is incomplete (Manifest.db is missing). Make a new backup.")
+            raise UserFacingError("This backup is incomplete. Make a new backup.")
         self._db = sqlite3.connect(system.ro_uri(self.manifest), uri=True, check_same_thread=False)
         self._lock = threading.Lock()
 

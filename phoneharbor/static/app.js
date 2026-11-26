@@ -74,16 +74,23 @@ async function refreshDevices() {
     const data = await api("/api/devices");
     state.deviceError = null;
     if (state.needsApple !== !!data.needs_apple_devices) { state.needsApple = !!data.needs_apple_devices; render(); }
-    const before = JSON.stringify(state.devices.map((d) => [d.udid, d.state]));
+    const sig = (list) => JSON.stringify(list.map((d) => [d.udid, d.state, d.connection]));
+    const before = sig(state.devices), prevUdid = state.udid, prev = device();
     state.devices = data.devices;
+    if (prevUdid && !state.devices.some((d) => d.udid === prevUdid) && prev && prev.state === "ready") {
+      state.lost = { udid: prevUdid, name: prev.name, at: Date.now() };  // e.g. a Wi-Fi drop: say so, keep its pages
+    }
+    if (state.lost && state.devices.some((d) => d.udid === state.lost.udid)) {
+      state.udid = state.lost.udid; state.lost = null;  // it came back: same phone, same photos and selection
+    }
     if (!state.devices.some((d) => d.udid === state.udid)) {
       state.udid = (state.devices.find((d) => d.state === "ready") || state.devices[0] || {}).udid || null;
     }
-    const after = JSON.stringify(state.devices.map((d) => [d.udid, d.state]));
-    if (before !== after) {
-      state.info = null; state.photos = null; state.apps = null;
+    if (before !== sig(state.devices)) {
+      state.info = null;
+      if (state.udid !== prevUdid && !(state.lost && state.lost.udid === prevUdid)) { state.photos = null; state.apps = null; }
       renderSide(); render();
-    } else renderSide();
+    }  // nothing changed: leave the sidebar alone (rebuilding it closed an open device menu)
   } catch (e) {
     state.deviceError = e.message; state.devices = [];
     renderSide(); if (state.page !== "backups" && state.page !== "messages") render();
@@ -112,7 +119,7 @@ function renderSide() {
 /* ---------------- all devices: switch between them, and how to add another iPhone or iPad ---------------- */
 function devicesButton() {
   const n = (state.devices || []).length;
-  return `<button class="btn link small devices-btn" data-action="devices">${icon("transfer", 16)} ${n > 1 ? `${n} devices · ` : ""}Add a phone or iPad</button>`;
+  return `<button class="btn link small devices-btn" data-action="devices">${icon("transfer", 16)} ${n > 1 ? `All devices (${n})` : "Add an iPhone or iPad"}</button>`;
 }
 function switchDevice(udid) {
   if (!udid || udid === state.udid) return;
@@ -170,6 +177,11 @@ function needDevice(pageName) {
       <div class="steps">1. Click the button below and install Apple Devices from the Microsoft Store.<br>2. Plug in the iPhone and unlock it.<br>3. Come back here. PhoneHarbor finds the iPhone by itself.</div><br>
       <button class="btn primary" data-action="get-apple-devices">Get Apple Devices</button>
       <p class="muted small">Already have iTunes from apple.com? That works too: just plug the iPhone in. ${pageName === "overview" ? 'Backups and Messages on this ' + PC + ' work without a phone. <button class="btn link" data-go="backups">Open Backups</button>' : ""}</p></div>`;
+  }
+  if (!d && state.lost && Date.now() - state.lost.at < 60000) {
+    return `<div class="empty">${deviceArt("", true, 112)}<h1>Reconnecting to ${esc(state.lost.name || "the iPhone")}…</h1>
+      <p class="sub"><span class="spin"></span> The connection dropped. Keep it unlocked and nearby: PhoneHarbor picks up where you left off when it's back.</p>
+      <p class="muted small">If it was on Wi-Fi, check that it and this ${PC} are on the same Wi-Fi, or plug in the cable.</p></div>`;
   }
   if (!d) {
     return `<div class="empty">${deviceArt("", true, 112)}<h1>Connect your iPhone</h1>
@@ -247,27 +259,30 @@ async function renderOverview() {
     <div class="hero">
       <div class="hero-art">${deviceArt(i.name || d.name, false, 118, wallFor(d))}</div>
       <div class="hero-main">
-        <div class="row"><div><h1>${esc(i.name || d.name)}</h1><p class="sub">${esc(i.model)} · iOS ${esc(i.ios)} (${esc(i.build || "")})</p>
+        <div class="row" style="align-items:flex-start"><div><h1>${esc(i.name || d.name)}</h1><p class="sub">${esc(i.model)} · iOS ${esc(i.ios)}</p>
           ${onWifi(d) ? '<div class="wifi-note">Connected over <b>Wi-Fi</b>: slower, and the connection can drop. Plug in the cable for backups and copying photos.</div>' : ""}</div>
-          <span class="spacer"></span><button class="btn small" data-action="refresh-info">Refresh</button></div>
+          <span class="spacer"></span>
+          <div class="hero-actions"><button class="btn primary" data-action="backup">Back up now</button>
+            <div class="muted small">Last backup: ${i.last_backup ? esc(ago(i.last_backup)) : "never"}</div>
+            <button class="btn link small" data-action="refresh-info">Refresh</button></div></div>
         <div class="rings">
-          ${ring(lv, "#22c55e", lv != null ? lv + "%" : "–", `Charge${b.charging ? " · charging ⚡" : ""}`)}
-          ${ring(hp, hp >= 85 ? "#22c55e" : hp >= 80 ? "#f59e0b" : "#ef4444", hp != null ? hp + "%" : "–", "Battery health")}
-          ${ring(usedPct, usedPct > 90 ? "#ef4444" : usedPct > 80 ? "#f59e0b" : "#3b82f6", usedPct + "%", `Storage used · ${s.free_gb ?? "–"} GB free`)}
+          ${ring(lv, "var(--good)", lv != null ? lv + "%" : "–", `Charge${b.charging ? " · charging ⚡" : ""}`)}
+          ${ring(hp, hp >= 85 ? "var(--good)" : hp >= 80 ? "var(--watch)" : "var(--bad)", hp != null ? hp + "%" : "–", "Battery health")}
+          ${ring(usedPct, usedPct > 90 ? "var(--bad)" : usedPct > 80 ? "var(--watch)" : "var(--brand)", usedPct + "%", `Storage used · ${s.free_gb ?? "–"} GB free`)}
         </div>
       </div>
     </div>
+    <h2>Check-up</h2>
+    <div class="checkup">${checks}</div>
     <div class="card wifi-card" id="wificard">${icon("wifi", 40)}<div><b>Connect over Wi-Fi</b><div class="muted small">Checking…</div></div></div>
     <div class="shortcuts">${SHORTCUTS.map(([ic, label, page, tab]) => `<button class="shortcut" data-short="${page}" data-tab="${tab || ""}">${icon(ic, 46)}<span>${esc(label)}</span></button>`).join("")}</div>
     <h2>Storage by category</h2><div class="card" id="storagebar">${loading("Adding up… The iPhone measures every app, which can take a minute.")}</div>
-    <h2>Phone check-up</h2>
-    <div class="checkup">${checks}</div>
     <h2>Details</h2>
     <div class="facts">
-      ${fact("Storage", `${s.used_gb ?? "–"} GB used of ${s.total_gb ?? "–"} GB<div class="bar" style="margin-top:6px"><i style="width:${usedPct}%"></i></div>`)}
-      ${fact("Battery", `${b.level ?? "–"}%${b.charging ? " · charging" : ""}${b.health_pct ? ` · health ≈${b.health_pct}%` : ""}${b.cycles ? ` · ${b.cycles} cycles` : ""}`)}
+      ${fact("Battery cycles", b.cycles ? `${b.cycles} charges${b.health_pct ? ` · holds ≈${b.health_pct}% of its first charge` : ""}` : "–")}
+      ${fact("iOS", `${esc(i.ios || "–")} <span class="muted small">(build ${esc(i.build || "–")})</span>`)}
       ${fact("Last backup on this " + PC, i.last_backup ? `${esc(ago(i.last_backup))} <span class="muted small">(${esc(fmtDate(i.last_backup))})</span>` : "Never")}
-      ${fact("Backup encryption", esc(enc))}
+      ${fact("Encrypted backups", esc(enc))}
       ${fact("Serial number", esc(i.serial || "–"))}
       ${fact("Phone number", esc(i.phone_number || "–"))}
       ${fact("IMEI", esc(i.imei || "–"))}
@@ -321,9 +336,8 @@ async function renderBackups() {
       <td><div class="row" style="flex-wrap:nowrap">${icon(b.source === "finder" ? "mac" : b.place && b.place !== "This " + PC ? "drive" : "backups", 34)}<div><b>${esc(b.name)}</b><div class="muted small">${esc(b.model)} · iOS ${esc(b.ios || "?")}${b.place ? " · " + esc(b.place) : ""}</div></div></div></td>
       <td>${esc(fmtDate(b.date))}<div class="muted small">${esc(ago(b.date))}</div></td>
       <td class="num">${b.size_bytes != null ? esc(fmtBytes(b.size_bytes)) : "–"}</td>
-      <td>${b.encrypted == null ? "" : b.encrypted ? '<span class="badge">🔒 Encrypted</span>' : '<span class="badge">Not encrypted</span>'} <span class="badge ${b.source === "phoneharbor" ? "brand" : ""}">${b.sample ? "Data only · can't restore" : b.source === "phoneharbor" ? "PhoneHarbor" : APPLE_APP}</span>${b.complete ? "" : ' <span class="badge">Incomplete</span>'}</td>
-      <td class="num"><button class="btn small" data-action="open-chats" data-source="messages" data-path="${esc(b.path)}" ${b.complete ? "" : "disabled"}>Messages</button>
-        <button class="btn small" data-action="open-chats" data-source="whatsapp" data-path="${esc(b.path)}" ${b.complete ? "" : "disabled"}>WhatsApp</button>
+      <td>${b.encrypted == null ? "" : b.encrypted ? `<span class="badge">${icon("lock", 12)} Encrypted</span>` : '<span class="badge">Not encrypted</span>'} <span class="badge ${b.source === "phoneharbor" ? "brand" : ""}">${b.sample ? "Data only · can't restore" : b.source === "phoneharbor" ? "PhoneHarbor" : `Made by ${APPLE_APP}`}</span>${b.complete ? "" : ' <span class="badge" title="This backup was interrupted. Back up again to finish it.">Incomplete</span>'}</td>
+      <td class="num nowrap"><button class="btn small primary" data-action="source-use" data-path="${esc(b.path)}" ${b.complete ? "" : 'disabled title="This backup was interrupted. Back up again to finish it."'}>Look inside</button>
         <button class="btn small" data-action="reveal" data-path="${esc(b.path)}">Show in ${FILES}</button>
         <button class="btn small danger" data-action="delete-backup-ask" data-path="${esc(b.path)}" title="Move this backup to the ${BIN}">Delete…</button></td></tr>`).join("");
   const finderNote = B.finder_access === "denied"
@@ -332,7 +346,8 @@ async function renderBackups() {
   $("#blist").innerHTML = unplugged + finderNote + (rows
     ? `<table class="list"><tr><th>Device</th><th>Date</th><th class="num">Size</th><th>Type</th><th></th></tr>${rows}</table>`
     : `<div class="card muted">No backups on this ${PC} yet.</div>`) +
-    `<p class="muted small" style="margin-top:12px">New backups go to <button class="btn link small" data-action="reveal" data-path="${esc(B.phoneharbor_folder)}">${esc(B.phoneharbor_folder)}</button></p>`;
+    `<p class="muted small" style="margin-top:12px">New backups go to <button class="btn link small" data-action="reveal" data-path="${esc(B.phoneharbor_folder)}">${esc(B.phoneharbor_folder)}</button></p>
+    <p class="muted small">To put a backup back on an iPhone, open ${APPLE_APP}, choose the iPhone, then <b>Restore Backup</b>. To copy one phone onto another, use <button class="btn link small" data-go="transfer">Transfer</button>.</p>`;
 }
 
 /* ---- photos ---- */
@@ -385,7 +400,7 @@ async function renderPhotos() {
     ${state.photoFilter === "deleted" ? `<div class="note info">You deleted these on the iPhone. They wait in its <b>Recently Deleted</b> album until iOS removes them for good, 30 days after deletion. Until then you can still copy them to this ${PC}.</div>` : ""}
     <div class="grid" id="grid">${vis.slice(0, state.shown).map(tile).join("")}</div>
     ${vis.length > state.shown ? `<p style="text-align:center"><button class="btn" data-action="more">Show more (${vis.length - state.shown} left)</button></p>` : ""}
-    ${vis.length ? "" : `<div class="card muted">Nothing here.</div>`}`;
+    ${vis.length ? "" : `<div class="card muted">${state.photoFilter === "deleted" ? "Nothing in Recently Deleted." : "No photos or videos in this iPhone's camera roll. Photos kept only in iCloud aren't stored on the phone."}</div>`}`;
   lazyThumbs();
 }
 /* Recently Deleted is worked out in the background (the iPhone's Photos library is large); apply it when it arrives */
@@ -414,7 +429,7 @@ async function watchDeleted(udid) {
 function tile(p) {
   const sel = state.selected.has(p.id) ? " sel" : "";
   const badge = p.kind === "video" ? '<span class="kind">▶ Video</span>' : p.live_companion ? '<span class="kind">Live</span>' : "";
-  return `<div class="tile${sel}" data-id="${esc(p.id)}" title="${esc(p.name)}"><img alt="" data-src="${esc(authUrl(`/api/devices/${encodeURIComponent(state.udid)}/photos/thumb?id=${encodeURIComponent(p.id)}`))}"><span class="tick">✓</span>${badge}</div>`;
+  return `<div class="tile${sel}" data-id="${esc(p.id)}" title="${esc(p.name)}" tabindex="0" role="button" aria-pressed="${sel ? "true" : "false"}"><img alt="" data-src="${esc(authUrl(`/api/devices/${encodeURIComponent(state.udid)}/photos/thumb?id=${encodeURIComponent(p.id)}`))}"><span class="tick">✓</span>${badge}</div>`;
 }
 function lazyThumbs() {
   if (observer) observer.disconnect();
@@ -451,11 +466,12 @@ async function renderApps() {
   const total = state.apps.reduce((s, a) => s + (a.total_bytes || 0), 0);
   main.innerHTML = `${pageHead("apps", "Apps", `${state.apps.length} apps use ${fmtBytes(total)} including their data, biggest first.`)}
     <div class="toolbar"><input class="search" id="appq" placeholder="Search apps" value="${esc(state.appsQuery)}"><span class="spacer"></span><button class="btn small" data-action="reload-apps">Refresh</button></div>
-    <table class="list"><tr><th></th><th>App</th><th>Version</th><th class="num">App</th><th class="num">Data</th><th class="num">Total</th><th></th></tr>
+    <table class="list"><tr><th></th><th>App</th><th>Version</th><th class="num">App size</th><th class="num">Documents &amp; data</th><th class="num">Total</th><th></th></tr>
     ${list.map((a) => `<tr><td style="width:46px"><img class="appicon" loading="lazy" alt="" src="${esc(authUrl(`/api/devices/${encodeURIComponent(d.udid)}/apps/${encodeURIComponent(a.bundle_id)}/icon`))}"></td>
-      <td><b>${esc(a.name)}</b><div class="muted small">${esc(a.bundle_id)}</div></td><td>${esc(a.version || "")}</td>
-      <td class="num">${fmtBytes(a.app_bytes)}</td><td class="num">${fmtBytes(a.data_bytes)}</td><td class="num"><b>${fmtBytes(a.total_bytes)}</b></td><td class="num">${a.file_sharing ? `<button class="btn small" data-action="app-files" data-bid="${esc(a.bundle_id)}" data-name="${esc(a.name)}">${icon("files", 16)} Files</button>` : ""}</td></tr>`).join("")}
-    </table>`;
+      <td title="${esc(a.bundle_id)}"><b>${esc(a.name)}</b></td><td>${esc(a.version || "")}</td>
+      <td class="num">${fmtBytes(a.app_bytes)}</td><td class="num">${fmtBytes(a.data_bytes)}</td><td class="num"><b>${fmtBytes(a.total_bytes)}</b></td><td class="num">${a.file_sharing ? `<button class="btn small" data-action="app-files" data-bid="${esc(a.bundle_id)}" data-name="${esc(a.name)}">${icon("files", 16)} Copy files…</button>` : ""}</td></tr>`).join("")}
+    </table>
+    <p class="muted small" style="margin-top:12px">PhoneHarbor can't remove apps. To free space, touch and hold an app on the iPhone, then choose Remove App.</p>`;
   const box = $("#appq");
   box.oninput = () => { state.appsQuery = box.value; const pos = box.selectionStart; renderApps(); const nb = $("#appq"); nb.focus(); nb.setSelectionRange(pos, pos); };
 }
@@ -463,7 +479,9 @@ async function renderApps() {
 /* ---- reading data straight from the connected iPhone (via a backup PhoneHarbor makes for you) ---- */
 function readFromPhoneCard(page, list) {
   const d = device();
-  if (!d || d.state !== "ready") return list.length ? "" : `<div class="card">No finished backups yet. Connect your iPhone to read its data.</div>`;
+  if (!d || d.state !== "ready") return list.length ? "" : `<div class="card"><b>No backups on this ${PC} yet.</b>
+      <div class="steps small" style="margin-top:8px">1. Connect the iPhone with a cable and unlock it.<br>2. Tap <b>Trust</b> if it asks.<br>3. Come back here and click <b>Read from iPhone</b>.</div>
+      <div class="row" style="margin-top:10px"><button class="btn small" data-go="backups">Open Backups</button></div></div>`;
   if (list.some((b) => b.udid === d.udid)) return "";  // this iPhone already has a backup to open below
   const what = { messages: "your messages", whatsapp: "your WhatsApp chats", data: "contacts, calls, notes, calendar and more", contacts: "your contacts" }[page];
   const running = [...state.jobs.values()].find((j) => j.kind === "backup" && j.status === "running" && j.target === d.udid);
@@ -477,9 +495,83 @@ function autoOpenAfterBackup(j) {
   const want = state.autoOpen;
   if (!want || j.target !== want.udid || j.status !== "done" || !j.result || !j.result.folder) return;
   state.autoOpen = null;
-  go(want.page);
-  if (want.page === "data" || want.page === "contacts") openData(j.result.folder);
-  else openBackup(j.result.folder, want.page === "whatsapp" ? "whatsapp" : "messages");
+  const d = device();
+  useSource({ path: j.result.folder, name: (d && d.name) || "iPhone", model: d && d.model, date: new Date().toISOString(), encrypted: !!j.result.encrypted, sample: !!j.result.sample }, want.page);
+}
+
+/* ---- one backup for all data pages (Messages, WhatsApp, Contacts, Your data) ----
+   Picked once (the newest backup of the connected phone, else the newest one), opened by each page by itself,
+   and its password asked once and kept in this window's memory until PhoneHarbor closes. */
+const KIND_OF = { messages: "messages", whatsapp: "whatsapp", contacts: "data", data: "data" };
+function srcFrom(b) { return { path: b.path, name: b.name, model: b.model, date: b.date, encrypted: b.encrypted, sample: b.sample }; }
+function pickSource(list) {
+  if (state.source && list.some((b) => b.path === state.source.path)) return state.source;
+  const d = device();
+  const mine = d ? list.filter((b) => b.udid === d.udid) : [];
+  const b = (mine.length ? mine : list)[0];  // the server lists the newest first
+  state.source = b ? srcFrom(b) : null;
+  return state.source;
+}
+function sourceBar(page) {
+  const S = state.source; if (!S) return "";
+  const d = device();
+  return `<div class="card source-bar">${icon("backups", 30)}<div><b>${esc(S.name || "iPhone")}</b>${S.encrypted ? ` ${icon("lock", 14)}` : ""}
+      <div class="muted small">Backup from ${esc(fmtDate(S.date))} · ${esc(ago(S.date))}${S.sample ? " · data only" : ""}</div></div>
+    <span class="spacer"></span>
+    ${page === "whatsapp" ? `<button class="btn link small" data-action="wa-switch">${chatSlot("whatsapp").source === "whatsapp_business" ? "Show WhatsApp" : "Show WhatsApp Business"}</button>` : ""}
+    <button class="btn small" data-action="source-change">Change backup</button>
+    ${d && d.state === "ready" ? `<button class="btn small" data-action="read-from-phone" data-page="${page}">Make a newer backup</button>` : ""}</div>`;
+}
+function openingBox(kind) {
+  const err = (state.sourceError || {})[kind];
+  if (err) {
+    return `<div class="card">${err.needsPassword ? `${icon("lock", 28)} <b>This backup is encrypted.</b> <span class="muted">Type its backup password to look inside.</span>`
+      : `<b>Couldn't open this backup.</b> <span class="muted">${esc(err.message)}</span>`}
+      <div class="row" style="margin-top:10px">${err.needsPassword || /password/i.test(err.message || "") ? '<button class="btn primary small" data-action="source-unlock">Enter password</button>' : ""}
+      <button class="btn small" data-action="source-change">Change backup</button></div></div>`;
+  }
+  return `<div class="card">${loading(state.source && state.source.encrypted ? "Opening the backup… Unlocking an encrypted backup can take up to a minute." : "Opening the backup…")}</div>`;
+}
+/* start opening the chosen backup for this page (once; the job's end redraws the page) */
+function openSourceFor(page) {
+  const kind = KIND_OF[page], S = state.source;
+  state.opening = state.opening || {}; state.sourceError = state.sourceError || {};
+  if (!S || state.opening[kind] || state.sourceError[kind]) return;
+  state.opening[kind] = true;
+  if (kind === "data") openData(S.path, S.password);
+  else openBackup(S.path, kind === "whatsapp" ? (chatSlot("whatsapp").wantSource || "whatsapp") : "messages", S.password);
+}
+function askSourcePassword(kind, message) {
+  showModal(`<h2 style="margin-top:0">${icon("lock", 26)} Encrypted backup</h2><p class="muted">${esc(message || "Type the password set for encrypted backups of this iPhone (not its passcode).")}</p>
+    <form id="pwform"><input type="password" id="pw" placeholder="Backup password" autocomplete="off">
+    <div class="row"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Unlock</button></div></form>
+    <p class="muted small">PhoneHarbor keeps it only until you close the app, so Messages, WhatsApp, Contacts and Your data don't ask again. It is never written to disk.</p>`);
+  $("#pwform").onsubmit = (ev) => {
+    ev.preventDefault(); const pw = $("#pw").value; hideModal();
+    if (!pw || !state.source) return;
+    state.source.password = pw;
+    state.sourceError = {};  // try every page again with the password
+    render();
+  };
+}
+/* switch every data page to another backup */
+function useSource(src, page) {
+  closeQuietly("messages", chatSlot("messages").session, null);
+  closeQuietly("messages", chatSlot("whatsapp").session, null);
+  closeQuietly("data", state.data.session, null);
+  for (const k of ["messages", "whatsapp"]) Object.assign(chatSlot(k), { session: null, chats: [], chatId: null, preview: null, checked: new Set() });
+  const keep = { tab: state.data.tab, dest: state.data.dest };
+  state.data = Object.assign(newDataSlot(), keep);
+  state.source = src; state.sourceError = {}; state.opening = {};
+  if (page) go(page); else render();
+}
+function showSourcePicker() {
+  const list = ((state.backups || {}).backups || []).filter((b) => b.complete);
+  showModal(`<h2 style="margin-top:0">Choose a backup</h2><p class="muted small">Messages, WhatsApp, Contacts and Your data all show this backup.</p>
+    <div class="dev-list">${list.map((b) => `<div class="dev-row${state.source && b.path === state.source.path ? " current" : ""}">${icon(b.source === "finder" ? "mac" : "backups", 28)}
+      <div><b>${esc(b.name)}</b> ${b.encrypted ? icon("lock", 13) : ""}<div class="muted small">${esc(b.model)} · ${esc(fmtDate(b.date))} · ${esc(ago(b.date))}${b.sample ? " · data only" : ""}</div></div>
+      <span class="spacer"></span>${state.source && b.path === state.source.path ? '<span class="badge">Showing</span>' : `<button class="btn small primary" data-action="source-use" data-path="${esc(b.path)}">Use this</button>`}</div>`).join("") || '<p class="muted">No finished backups yet.</p>'}</div>
+    <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn" data-close>Close</button></div>`);
 }
 
 /* ---- chats: Messages and WhatsApp share one screen ---- */
@@ -494,16 +586,14 @@ const pageForSource = (src) => (src === "messages" ? "messages" : "whatsapp");
 async function renderChats(page) {
   const M = chatSlot(page); const P = CHAT_PAGES[page];
   if (!M.session) {
-    const waNote = page === "whatsapp" ? `<div class="note info">If WhatsApp's own “End-to-end encrypted backup” is switched on (WhatsApp › Settings › Chats › Chat Backup), WhatsApp leaves its chats out of ${PC} backups. Switch it off, wait a minute, then make a new backup.</div>` : "";
-    main.innerHTML = `${pageHead(page, P.title, esc(P.sub))}${waNote}<div id="mlist">${loading("Looking for backups…")}</div>`;
+    main.innerHTML = `${pageHead(page, P.title, esc(P.sub))}<div id="mlist">${loading("Looking for backups…")}</div>`;
     try { state.backups = await api("/api/backups"); } catch (e) { $("#mlist").innerHTML = errorBox(e.message, "go-" + page); return; }
     if (state.page !== page || M.session) return;
     const list = state.backups.backups.filter((b) => b.complete);
-    $("#mlist").innerHTML = readFromPhoneCard(page, list) + (list.length ? `<table class="list"><tr><th>Backup</th><th>Date</th><th>Type</th><th></th></tr>${list.map((b) => `<tr>
-        <td><b>${esc(b.name)}</b><div class="muted small">${esc(b.model)}</div></td><td>${esc(fmtDate(b.date))}</td>
-        <td>${b.encrypted ? '<span class="badge">🔒 Encrypted</span>' : '<span class="badge">Not encrypted</span>'}</td>
-        <td class="num">${P.sources.map(([src, label], i) => `<button class="btn ${i === 0 ? "primary " : ""}small" data-action="open-chats" data-source="${src}" data-path="${esc(b.path)}">${esc(label)}</button>`).join(" ")}</td></tr>`).join("")}</table>`
-      : "");
+    if (!list.length) { $("#mlist").innerHTML = readFromPhoneCard(page, list); return; }
+    pickSource(list);
+    $("#mlist").innerHTML = sourceBar(page) + readFromPhoneCard(page, list) + openingBox(KIND_OF[page]);
+    openSourceFor(page);
     return;
   }
   const q = M.query.toLowerCase();
@@ -511,7 +601,9 @@ async function renderChats(page) {
   const exporting = [...state.jobs.values()].some((j) => j.kind === "messages" && j.status === "running");
   const n = M.checked.size;
   main.innerHTML = `
-    ${pageHead(page, M.label || P.title, `${esc(M.device)} · ${M.chats.length} conversations`, '<button class="btn small" data-action="close-backup">Close backup</button>')}
+    ${pageHead(page, M.label || P.title, `${M.chats.length} conversation${M.chats.length === 1 ? "" : "s"}`)}
+    ${sourceBar(page)}
+    ${page === "whatsapp" && !M.chats.length ? `<div class="note info">No WhatsApp chats in this backup. If WhatsApp's own “End-to-end encrypted backup” is on (WhatsApp › Settings › Chats › Chat Backup), WhatsApp leaves its chats out of ${PC} backups: switch it off, wait a minute, then make a new backup.</div>` : ""}
     <div class="card row" style="margin-bottom:12px;padding:12px 14px">
       <div class="muted small">Save to<br><b style="color:var(--ink)">${esc(M.dest || "")}</b></div>
       <button class="btn small" data-action="choose-msg-dest">Change…</button>
@@ -540,7 +632,8 @@ function convoHtml(msgs) {
     const day = t ? t.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "Unknown date";
     if (day !== lastDay) { out += `<div class="day">${esc(day)}</div>`; lastDay = day; }
     const who = chat.group && !m.from_me ? `<span class="who">${esc(m.sender)}</span>` : "";
-    const atts = m.attachments.map((a) => `<div class="att">📎 ${esc(a.mime ? a.mime + ": " : "")}${esc(a.name)}</div>`).join("");
+    const kindOf = (mime) => (/^image\//.test(mime || "") ? "Photo" : /^video\//.test(mime || "") ? "Video" : /^audio\//.test(mime || "") ? "Voice note" : "File");
+    const atts = m.attachments.map((a) => `<div class="att">${icon("files", 14)} ${esc(kindOf(a.mime))} · ${esc(a.name)}</div>`).join("");
     out += `<div class="bub${m.from_me ? " me" : ""}"><div>${who}${esc(m.text)}${atts}<span class="tm">${t ? esc(t.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })) : ""}</span></div></div>`;
   }
   return out || '<p class="muted">No messages.</p>';
@@ -560,20 +653,21 @@ async function renderData() {
     try { state.backups = await api("/api/backups"); } catch (e) { $("#dlist").innerHTML = errorBox(e.message, "go-data"); return; }
     if (!isDataPage() || D.session) return;
     const list = state.backups.backups.filter((b) => b.complete);
-    $("#dlist").innerHTML = readFromPhoneCard(state.page === "contacts" ? "contacts" : "data", list) + (list.length ? `<table class="list"><tr><th>Backup</th><th>Date</th><th>Type</th><th></th></tr>${list.map((b) => `<tr>
-        <td><b>${esc(b.name)}</b><div class="muted small">${esc(b.model)}</div></td><td>${esc(fmtDate(b.date))}</td>
-        <td>${b.encrypted ? '<span class="badge">🔒 Encrypted</span>' : '<span class="badge">Not encrypted</span>'}</td>
-        <td class="num"><button class="btn primary small" data-action="open-data" data-path="${esc(b.path)}">Open</button></td></tr>`).join("")}</table>`
-      : "");
+    const pg = state.page === "contacts" ? "contacts" : "data";
+    if (!list.length) { $("#dlist").innerHTML = readFromPhoneCard(pg, list); return; }
+    pickSource(list);
+    $("#dlist").innerHTML = sourceBar(pg) + readFromPhoneCard(pg, list) + openingBox("data");
+    openSourceFor(pg);
     return;
   }
   const exporting = [...state.jobs.values()].some((j) => j.kind === "export-data" && j.status === "running");
   if (state.page === "contacts") D.tab = "contacts";
   const tabLabel = (k) => SPECIAL_TABS[k] || D.labels[k] || k;
-  const tabs = DATA_TABS.map((k) => `<button data-dtab="${k}" class="${D.tab === k ? "on" : ""}">${icon(k, 18)}${esc(tabLabel(k))}${!SPECIAL_TABS[k] && D.counts[k] != null ? ` <span class="muted">${D.counts[k]}</span>` : ""}</button>`).join("");
+  const tabs = DATA_TABS.map((k) => `${k === "recover" ? '<span class="tab-sep">More tools</span>' : ""}<button data-dtab="${k}" class="${D.tab === k ? "on" : ""}">${icon(k, 18)}${esc(tabLabel(k))}${!SPECIAL_TABS[k] && D.counts[k] != null ? ` <span class="muted">${D.counts[k]}</span>` : ""}</button>`).join("");
   const contactsMode = state.page === "contacts";
   main.innerHTML = contactsMode ? `
-    ${pageHead("contacts", "Contacts", `${D.counts.contacts ?? ""} contacts from ${esc(D.device)} · backup from ${esc(fmtDate(D.backupDate))}`, '<button class="btn small" data-action="close-data">Close backup</button>')}
+    ${pageHead("contacts", "Contacts", `${D.counts.contacts ?? 0} contacts`)}
+    ${sourceBar("contacts")}
     <div class="card row export-all">${icon("export", 44)}
       <div><b>Keep or move your contacts</b><div class="muted small"><b>Download</b> saves a vCard (.vcf, opens in Contacts, Gmail, Outlook or on another phone) and an Excel-ready CSV.
         ${ON_MAC ? "<b>Add to Mac Contacts</b> opens them in the Contacts app, which asks before importing; with iCloud Contacts on, they then reach your other iPhone and iPad too." : "<b>Open in contacts app</b> hands them to the app Windows uses for contacts (usually Outlook), which asks before importing."}</div>
@@ -583,7 +677,8 @@ async function renderData() {
       <button class="btn primary" data-action="contacts-export" ${exporting ? "disabled" : ""}>${exporting ? '<span class="spin"></span> Saving…' : "Download"}</button>
     </div>
     <div id="dtab">${loading("Loading…")}</div>` : `
-    ${pageHead("data", "Your data", `${esc(D.device)} · iOS ${esc(D.ios || "?")} · backup from ${esc(fmtDate(D.backupDate))}`, '<button class="btn small" data-action="close-data">Close backup</button>')}
+    ${pageHead("data", "Your data", `Everything in this backup, from contacts to every file`)}
+    ${sourceBar("data")}
     <div class="card row export-all">${icon("export", 44)}
       <div><b>Export everything</b><div class="muted small">One folder you can open in any browser: contacts (.vcf), calendar (.ics), notes, calls, voicemail, memos, Safari${D.includeChats ? ", Messages and WhatsApp" : ""}.</div>
         <div class="muted small" style="margin-top:4px">Save to <b style="color:var(--ink)">${esc(D.dest || "")}</b> <button class="btn link small" data-action="choose-data-dest">Change…</button></div></div>
@@ -605,7 +700,8 @@ async function renderData() {
     return;
   }
   const q = D.query.toLowerCase();
-  const items = D.items[kind].filter((it) => !q || JSON.stringify(it).toLowerCase().includes(q));
+  const words = (it) => Object.values(it).map((v) => (v && typeof v === "object" ? JSON.stringify(v) : String(v ?? ""))).join(" ").toLowerCase();
+  const items = D.items[kind].filter((it) => !q || words(it).includes(q));  // values only: "name" no longer matches every row
   const more = D.totals[kind] > D.items[kind].length ? `<p class="muted small">Showing the first ${D.items[kind].length} of ${D.totals[kind]}. The export includes all of them.</p>` : "";
   const tools = `<div class="toolbar"><input class="search" id="dq" placeholder="Search ${esc(tabLabel(kind).toLowerCase())}" value="${esc(D.query)}">
       <span class="spacer"></span>${["voicemail", "voicememos"].includes(kind) ? '<audio id="player" controls style="height:32px"></audio>' : ""}
@@ -649,12 +745,12 @@ async function renderFiles() {
     ...F.path.split("/").filter(Boolean).map((part, i, arr) => `<button class="btn link" data-action="file-dir" data-path="${esc(arr.slice(0, i + 1).join("/"))}">${esc(part)}</button>`)].join(" › ") : "";
   const q = D.query.toLowerCase();
   const html = !F.domain
-    ? `<p class="muted small">Every app and system area in the backup (Apple calls them domains). Read-only: nothing here changes the backup.</p>
+    ? `<p class="muted small">Every app and system area in the backup. Read-only: nothing here changes the backup.</p>
        <table class="list"><tr><th>Area</th><th class="num">Files</th></tr>${F.domains.filter((d) => !q || d.domain.toLowerCase().includes(q)).map((d) => `<tr><td><button class="btn link" data-action="file-domain" data-domain="${esc(d.domain)}">${esc(d.domain)}</button></td><td class="num">${d.files}</td></tr>`).join("")}</table>`
     : `<div class="row" style="margin-bottom:10px">${crumbs}</div>
        <table class="list"><tr><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr>${F.entries.filter((e) => !q || e.name.toLowerCase().includes(q)).map((e) => e.dir
-        ? `<tr><td>📁 <button class="btn link" data-action="file-dir" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td></td><td></td><td></td></tr>`
-        : `<tr><td>📄 <button class="btn link" data-action="file-view" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td class="num">${fmtBytes(e.size)}</td><td>${esc(fmtDate(e.modified))}</td><td class="num"><button class="btn small" data-action="file-save" data-path="${esc(e.path)}">Save to ${PC}</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Empty folder.</td></tr>'}</table>`;
+        ? `<tr><td>${icon("files", 16)} <button class="btn link" data-action="file-dir" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td></td><td></td><td></td></tr>`
+        : `<tr><td>${icon("data", 16)} <button class="btn link" data-action="file-view" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td class="num">${fmtBytes(e.size)}</td><td>${esc(fmtDate(e.modified))}</td><td class="num"><button class="btn small" data-action="file-save" data-path="${esc(e.path)}">Save to ${PC}</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Empty folder.</td></tr>'}</table>`;
   $("#dtab").innerHTML = `<div class="toolbar"><input class="search" id="dq" placeholder="Filter" value="${esc(D.query)}"></div>` + html;
   const box = $("#dq");
   box.oninput = () => { D.query = box.value; const pos = box.selectionStart; renderFiles(); const nb = $("#dq"); if (nb) { nb.focus(); nb.setSelectionRange(pos, pos); } };
@@ -663,13 +759,8 @@ async function openData(path, password) {
   try {
     watchJob(await post("/api/data/open", password == null ? { path } : { path, password }));
   } catch (e) {
-    if (e.data && e.data.needs_password) {
-      showModal(`<h2 style="margin-top:0">🔒 Encrypted backup</h2><p class="muted">${esc(e.message)}</p>
-        <form id="pwform"><input type="password" id="pw" placeholder="Backup password" autocomplete="off">
-        <div class="row"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Unlock</button></div></form>
-        <p class="muted small">The password is used only to unlock this backup on this ${PC}. It is not saved.</p>`);
-      $("#pwform").onsubmit = (ev) => { ev.preventDefault(); const pw = $("#pw").value; hideModal(); if (pw) openData(path, pw); };
-    } else showModal(`<h2 style="margin-top:0">Couldn't open the backup</h2><p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`);
+    if (e.data && e.data.needs_password) { sourceFailed("data", e.message, true); askSourcePassword("data", e.message); }
+    else sourceFailed("data", e.message);
   }
 }
 
@@ -718,7 +809,7 @@ async function renderRecover() {
   const D = state.data; const src = D.recoverSource;
   const seg = `<div class="seg" style="margin-bottom:12px">${RECOVER_SOURCES.map(([k, l]) => `<button data-action="recover-src" data-src="${k}" class="${src === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
   if (!D.recover[src]) {
-    $("#dtab").innerHTML = seg + loading("Searching the unused parts of the database…");
+    $("#dtab").innerHTML = seg + loading("Looking for leftovers of deleted text…");
     try { D.recover[src] = await api(`/api/data/${D.session}/recover/${src}`); } catch (e) { $("#dtab").innerHTML = seg + errorBox(e.message, "go-data"); return; }
     if (isDataPage() && D.tab === "recover") renderRecover();
     return;
@@ -742,7 +833,7 @@ async function renderChatApps() {
     if (isDataPage() && D.tab === "chatapps") renderChatApps();
     return;
   }
-  $("#dtab").innerHTML = `<div class="note info">${icon("chatapps", 22)} These apps keep chats in their own private formats. PhoneHarbor shows which are in this backup and can save their raw data (databases and files) for you; reading the chats themselves is coming once they have been checked against real backups.</div>` +
+  $("#dtab").innerHTML = `<div class="note info">${icon("chatapps", 22)} These apps keep chats in their own formats. PhoneHarbor reads their chats automatically, so some names or messages can be missing; you can always save the app's raw files too.</div>` +
     (D.chatapps.length ? `<div class="app-cards">${D.chatapps.map((a) => `<div class="card loc">${icon("chatapps", 40)}<div><b>${esc(a.app)}</b><div class="muted small">${a.files} files · ${fmtBytes(a.size)}${a.databases.length ? ` · ${a.databases.length} database${a.databases.length === 1 ? "" : "s"}` : ""}</div></div><span class="spacer"></span>${a.databases.length ? `<button class="btn small primary" data-action="chatapp-read" data-app="${esc(a.app)}">Read messages</button>` : ""}<button class="btn small" data-action="chatapp-save" data-app="${esc(a.app)}">Save raw data</button></div>`).join("")}</div>`
       : `<div class="card muted">None of the 14 chat apps PhoneHarbor knows (Viber, LINE, Telegram, Signal, WeChat, Messenger, Kik, Snapchat, Skype, Discord, Instagram, Tinder, Tango, Hike) are in this backup.</div>`);
 }
@@ -751,7 +842,7 @@ async function openViewer(domain, path) {
   showModal(loading("Opening…"));
   let v;
   try { v = await api(`/api/data/${D.session}/view?domain=${encodeURIComponent(domain)}&path=${encodeURIComponent(path)}`); }
-  catch (e) { showModal(`<p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`); return; }
+  catch (e) { showModal(`<p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`); return; }
   const head = `<div class="row" style="gap:10px;flex-wrap:nowrap">${icon("files", 34)}<div style="min-width:0"><b>${esc(v.name)}</b><div class="muted small" style="word-break:break-all">${esc(domain)} › ${esc(path)} · ${fmtBytes(v.size)}</div></div></div>`;
   const foot = `<div class="row" style="margin-top:12px"><button class="btn" data-action="file-save" data-path="${esc(path)}">Save to ${PC}</button><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`;
   let body = "";
@@ -776,14 +867,14 @@ async function showAppFiles(bid, name, path) {
   showModal(loading("Opening the app's files…"));
   let r;
   try { r = await api(`/api/devices/${encodeURIComponent(d.udid)}/apps/${encodeURIComponent(bid)}/files?path=${encodeURIComponent(path)}`); }
-  catch (e) { showModal(`<p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`); return; }
+  catch (e) { showModal(`<p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`); return; }
   const parts = path.split("/").filter(Boolean);
   const crumbs = parts.map((p, i) => `<button class="btn link" data-action="app-files" data-bid="${esc(bid)}" data-name="${esc(name)}" data-path="/${esc(parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join(" › ");
   showModal(`<div class="row" style="gap:10px;flex-wrap:nowrap">${icon("files", 38)}<div><b>${esc(name)}</b><div class="muted small">Files this app shares with computers</div></div></div>
     <div class="row small" style="margin:10px 0">${crumbs}</div>
     <table class="list">${r.entries.map((e) => e.dir
-      ? `<tr><td>📁 <button class="btn link" data-action="app-files" data-bid="${esc(bid)}" data-name="${esc(name)}" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td></td><td></td></tr>`
-      : `<tr><td>📄 ${esc(e.name)}</td><td class="num">${fmtBytes(e.size)}</td><td class="num"><button class="btn small" data-action="app-file-save" data-bid="${esc(bid)}" data-path="${esc(e.path)}">Save to ${PC}</button></td></tr>`).join("") || '<tr><td class="muted">Empty folder.</td></tr>'}</table>
+      ? `<tr><td>${icon("files", 16)} <button class="btn link" data-action="app-files" data-bid="${esc(bid)}" data-name="${esc(name)}" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td></td><td></td></tr>`
+      : `<tr><td>${icon("data", 16)} ${esc(e.name)}</td><td class="num">${fmtBytes(e.size)}</td><td class="num"><button class="btn small" data-action="app-file-save" data-bid="${esc(bid)}" data-path="${esc(e.path)}">Save to ${PC}</button></td></tr>`).join("") || '<tr><td class="muted">Empty folder.</td></tr>'}</table>
     <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn primary" data-close>Done</button></div>`);
   $("#modal .card").classList.add("wide-modal");
 }
@@ -800,7 +891,7 @@ const XFER_MODES = [
 function deviceTile(d, role) {
   if (!d) return `<div class="dev-tile empty-tile">${deviceArt("", true, 46)}<div><b>${role}</b><div class="muted small">Connect a device</div></div></div>`;
   return `<div class="dev-tile">${deviceArt("", d.state !== "ready", 46, wallFor(d))}<div><div class="muted small">${role}</div><b>${esc(d.name)}</b><div class="muted small">${esc(d.model || "")} · iOS ${esc(d.ios || "?")}</div>
-    ${d.state !== "ready" ? '<span class="warn small">Not trusted yet: open Overview to trust this ' + PC + '</span>' : ""}</div></div>`;
+    ${d.state !== "ready" ? '<span class="warn small">Not trusted yet: <button class="btn link small" data-go="overview">trust this ' + PC + ' on the Overview</button></span>' : ""}</div></div>`;
 }
 async function renderTransfer() {
   const X = state.xfer; const devs = state.devices;
@@ -820,10 +911,12 @@ async function renderTransfer() {
   }
   main.innerHTML = pageHead("transfer", "Transfer", `Move WhatsApp or everything from one iPhone or iPad to another, with both connected to this ${PC}.`) +
     (devs.length < 2 ? `<div class="card loc" style="margin-bottom:14px">${deviceArt("", true, 40)}${deviceArt("", true, 40)}<div><b>Connect both devices</b><div class="muted small">Plug the sending and the receiving iPhone (or iPad) into this ${PC}, unlock both and tap Trust on each. ${devs.length} connected now.</div></div></div>` : "") +
-    `<div class="mode-list">${modes}</div>
+    `<h2 class="step-h"><span>1</span> What to move</h2><div class="mode-list">${modes}</div>
+    <h2 class="step-h"><span>2</span> From and to</h2>
     <div class="xfer-row">${deviceTile(from, "From")}${pick("from", X.from)}<button class="btn swap" data-action="xfer-swap" title="Swap" ${devs.length < 2 ? "disabled" : ""}>⇄</button>${deviceTile(to, "To")}${pick("to", X.to)}</div>
-    <div class="card" style="margin-top:14px"><div class="row"><b>Before anything is changed</b><span class="spacer"></span>
-      <button class="btn" data-action="xfer-check" ${from && to && from.udid !== to.udid ? "" : "disabled"}>Check</button></div>
+    <h2 class="step-h"><span>3</span> Check, then start</h2>
+    <div class="card"><div class="row"><b>Before anything is changed</b><span class="spacer"></span>
+      <button class="btn" data-action="xfer-check" ${from && to && from.udid !== to.udid ? "" : "disabled"}>Check both devices</button></div>
       <p class="muted small" style="margin:6px 0 10px">PhoneHarbor checks both devices first, makes a safety backup of the receiving device, and only then moves anything.</p>${checkHtml}</div>
     <p class="muted small" style="margin-top:12px">Tip: between two iPhones, WhatsApp can also move chats by itself over Wi-Fi (WhatsApp › Settings › Chats › Transfer Chats).</p>`;
 }
@@ -841,7 +934,7 @@ function confirmXfer() {
       A safety backup of ${esc(t.name)} is made first. ${esc(t.name)} restarts at the end.</p>
     <form id="xform">${everything && s.encrypted ? `<label class="small muted">Backup password of ${esc(s.name)}</label><input type="password" id="xpw" autocomplete="off">` : ""}
       <label class="small muted">Type <b>${esc(t.name)}</b> to confirm</label><input id="xname" autocomplete="off" placeholder="${esc(t.name)}">
-      <div class="row"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="xgo" disabled>Start</button></div></form>`);
+      <div class="row"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary" id="xgo" disabled>Start transfer</button></div></form>`);
   const name = $("#xname"), go = $("#xgo");
   name.oninput = () => { go.disabled = name.value.trim().toLowerCase() !== t.name.trim().toLowerCase(); };
   $("#xform").onsubmit = async (ev) => {
@@ -849,7 +942,7 @@ function confirmXfer() {
     const pw = $("#xpw") ? $("#xpw").value : null;
     hideModal();
     try { watchJob(await post("/api/transfer/start", { source: X.from, target: X.to, mode: X.mode, confirm: name.value, password: pw })); renderTransfer(); }
-    catch (e) { if (e.data && e.data.needs_pro) { showPro(e.data); return; } showModal(`<h2 style="margin-top:0">The transfer did not start</h2><p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`); }
+    catch (e) { if (e.data && e.data.needs_pro) { showPro(e.data); return; } showModal(`<h2 style="margin-top:0">The transfer did not start</h2><p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`); }
   };
 }
 
@@ -868,7 +961,7 @@ async function renderConvert() {
         <div class="small muted" style="margin-top:10px">Save</div>
         <label class="toggle"><input type="checkbox" data-copt="nextTo" ${C.nextTo ? "checked" : ""}> Next to the originals</label>
         ${C.nextTo ? "" : `<div class="small" style="margin-top:4px">In <b>${esc(C.dest || "Pictures › PhoneHarbor Converted")}</b> <button class="btn link small" data-action="conv-dest">Change…</button></div>`}
-        <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn primary" data-action="conv-go" ${I.total && !running ? "" : "disabled"}>${running ? '<span class="spin"></span> Converting…' : `Convert ${I.total}`}</button></div></div></div>` : "");
+        <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn primary" data-action="conv-go" ${I.total && !running ? "" : "disabled"}>${running ? '<span class="spin"></span> Converting…' : `Convert ${I.total} file${I.total === 1 ? "" : "s"}`}</button></div></div></div>` : "");
 }
 // files dropped on the window (the Mac app passes their real paths); they go to the Converter
 window.phDropped = async (paths) => {
@@ -911,6 +1004,7 @@ function appConvoHtml(msgs) {
 
 /* ---- music & books on the phone ---- */
 async function renderMedia() {
+  if (state.about === undefined) { state.about = null; api("/api/about").then((a) => { state.about = a; if (state.page === "media") renderMedia(); }).catch(() => {}); }
   const blocked = needDevice("media");
   if (blocked) { main.innerHTML = blocked; return; }
   const d = device(); const M = state.media;
@@ -930,7 +1024,8 @@ async function renderMedia() {
     ? items.map((i) => `<tr><td style="width:30px"><input type="checkbox" data-msel="${esc(i.id)}" ${M.sel.has(i.id) ? "checked" : ""}></td><td><b>${esc(i.title)}</b><div class="muted small">${esc(i.artist)}</div></td><td>${esc(i.album)}</td><td class="num">${fmtBytes(i.size)}</td></tr>`).join("")
     : items.map((i) => `<tr><td style="width:30px"><input type="checkbox" data-msel="${esc(i.id)}" ${M.sel.has(i.id) ? "checked" : ""}></td><td><b>${esc(i.title)}</b><div class="muted small">${esc(i.author)}</div></td><td><span class="badge">${esc(i.kind.toUpperCase())}</span></td></tr>`).join("");
   main.innerHTML = pageHead("media", "Music & Books", `Copy songs and books from the iPhone to this ${PC}.`) + tabs +
-    `<div class="toolbar"><button class="btn small" data-action="media-all">Select all</button><span class="spacer"></span>
+    `<div class="toolbar"><button class="btn small" data-action="media-all">Select all</button>${n ? '<button class="btn small" data-action="media-none">Clear</button>' : ""}
+      <span class="muted small">Save to <b style="color:var(--ink)">${esc(M.dest || (state.about ? `${state.about.data_export}/${tab === "music" ? "Music" : "Books"}` : "…"))}</b></span><button class="btn link small" data-action="media-dest">Change…</button><span class="spacer"></span>
       <button class="btn primary" data-action="media-copy" ${n && !running ? "" : "disabled"}>${running ? '<span class="spin"></span> Copying…' : n ? `Copy ${n} to ${PC}` : "Select items to copy"}</button></div>` +
     (items.length ? `<table class="list"><tr><th></th><th>${tab === "music" ? "Song" : "Book"}</th><th>${tab === "music" ? "Album" : "Type"}</th>${tab === "music" ? '<th class="num">Size</th>' : ""}</tr>${rows}</table>`
       : `<div class="card muted">No ${tab === "music" ? "songs" : "books"} stored on this iPhone.${tab === "music" ? " Songs from Apple Music downloads are protected and only play in the Music app." : ""}</div>`) +
@@ -982,6 +1077,13 @@ async function pollJobs() {
 function closeQuietly(kind, oldSession, newSession) {
   if (oldSession && oldSession !== newSession) post(`/api/${kind}/${oldSession}/close`).catch(() => {});
 }
+function sourceFailed(kind, message, needsPassword = false) {
+  state.opening = state.opening || {}; state.sourceError = state.sourceError || {};
+  state.opening[kind] = false;
+  if (/password/i.test(message || "") && state.source) state.source.password = undefined;  // a wrong one: ask again
+  state.sourceError[kind] = { message, needsPassword };
+  if (KIND_OF[state.page] === kind) render();
+}
 function onJobFinished(j) {
   if (j.kind === "pair") { state.jobs.delete(j.id); refreshDevices(); return; }
   if (j.kind === "backup") { state.info = null; if (["backups", "overview"].includes(state.page)) render(); autoOpenAfterBackup(j); }
@@ -990,20 +1092,24 @@ function onJobFinished(j) {
     if (j.status === "done") {
       const page = pageForSource(j.result.source);
       const slot = state.chat[page];
+      (state.opening || {})[page] = false;
       closeQuietly("messages", slot.session, j.result.session);  // the backup opened before: free its working copies
       Object.assign(slot, { session: j.result.session, source: j.result.source, label: j.result.label, device: j.result.device, chats: j.result.chats, chatId: null, checked: new Set(), preview: null, query: "", dest: slot.dest || j.result.default_dest });
-      go(page);
-    } else if (j.error) showModal(`<h2 style="margin-top:0">Couldn't open the backup</h2><p>${esc(j.error)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`);
+      if (state.page === page) render();
+    } else {
+      sourceFailed((state.openJobs || {})[j.id] || "messages", j.error || "Couldn't open the backup.");
+    }
     return;
   }
   if (j.kind === "open-data") {
     state.jobs.delete(j.id);
     if (j.status === "done") {
       const r = j.result;
+      (state.opening || {}).data = false;
       closeQuietly("data", state.data.session, r.session);
-      state.data = Object.assign(newDataSlot(), { session: r.session, device: r.device, ios: r.ios, backupDate: r.backup_date, counts: r.counts, labels: r.labels, dest: state.data.dest || r.default_dest });
-      go(state.page === "contacts" ? "contacts" : "data");
-    } else if (j.error) showModal(`<h2 style="margin-top:0">Couldn't open the backup</h2><p>${esc(j.error)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`);
+      state.data = Object.assign(newDataSlot(), { session: r.session, device: r.device, ios: r.ios, backupDate: r.backup_date, counts: r.counts, labels: r.labels, dest: state.data.dest || r.default_dest, tab: state.data.tab });
+      if (isDataPage()) render();
+    } else sourceFailed("data", j.error || "Couldn't open the backup.");
     return;
   }
   if (j.kind === "export-data" && isDataPage()) renderData();
@@ -1014,6 +1120,9 @@ function onJobFinished(j) {
 }
 function renderJobs() {
   const box = $("#jobs");
+  for (const j of state.jobs.values()) {  // finished cards close by themselves after a while (failures stay)
+    if (j.status === "done" && !j.doneAt) { j.doneAt = Date.now(); setTimeout(() => { const x = state.jobs.get(j.id); if (x && x.status === "done" && !box.matches(":hover")) { state.jobs.delete(j.id); renderJobs(); } }, 15000); }
+  }
   box.innerHTML = [...state.jobs.values()].map((j) => {
     const pct = j.progress == null ? null : Math.round(j.progress);
     const detail = j.status === "failed" ? j.error : j.status === "done" ? doneText(j) : j.detail || "Working…";
@@ -1021,7 +1130,7 @@ function renderJobs() {
     const acts = j.status === "running"
       ? (j.kind === "pair" ? "" : j.cancellable === false ? '<span class="muted small">Can\'t be stopped now: keep both devices connected.</span>'
         : `<button class="btn small" data-job-cancel="${j.id}">Stop</button>`)
-      : `${j.result && j.result.folder ? `<button class="btn small primary" data-action="reveal" data-path="${esc(j.result.folder)}">Show in ${FILES}</button>` : ""}<button class="btn small" data-job-dismiss="${j.id}">Dismiss</button>`;
+      : `${j.result && j.result.folder ? `<button class="btn small primary" data-action="reveal" data-path="${esc(j.result.folder)}">Show in ${FILES}</button>` : ""}<button class="btn small" data-job-dismiss="${j.id}">Close</button>`;
     const jic = { backup: "backups", photos: "photos", messages: "messages", "export-data": "export", pair: "trust", open: "lock", "open-data": "data", file: "files", transfer: "transfer", convert: "convert", media: "media" }[j.kind] || "overview";
     return `<div class="job ${esc(j.status)}"><div class="row">${icon(jic, 28)}<span class="jt">${esc(j.title)}</span><span class="spacer"></span>${pct != null && j.status === "running" ? `<span class="muted small">${pct}%</span>` : ""}</div>
       <div class="jd">${esc(detail)}</div>${bar}<div class="row" style="margin-top:8px">${acts}</div></div>`;
@@ -1085,6 +1194,17 @@ function showProInfo() {
     <div class="row" style="margin-top:14px"><button class="btn danger" data-action="pro-remove">Remove key on this computer</button><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`);
 }
 
+/* ---------------- help ---------------- */
+async function showHelp() {
+  let a = {}; try { a = await api("/api/about"); } catch (_) { /* show what we can */ }
+  showModal(`<h2 style="margin-top:0">PhoneHarbor ${esc(a.version || "")}</h2>
+    <p class="muted small">Everything stays on this ${PC}: PhoneHarbor talks to your iPhone directly. The only thing it ever sends online is a Pro key, once, to check it.</p>
+    <ul class="small"><li>Connect an iPhone or iPad with a cable the first time and tap <b>Trust</b>. With <b>Connect over Wi-Fi</b> on, it works without the cable afterwards.</li>
+    <li>Messages, WhatsApp, Contacts and Your data are read from a backup: use <b>Read from iPhone</b> on those pages.</li>
+    <li>Something not working? The log file helps find out why.</li></ul>
+    <div class="row" style="margin-top:12px">${a.log ? `<button class="btn" data-action="reveal" data-path="${esc(a.log)}">Show the log file in ${FILES}</button>` : ""}<span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`);
+}
+
 /* ---------------- toast ---------------- */
 function toast(text) {
   const t = document.createElement("div"); t.className = "toast"; t.textContent = text; document.body.appendChild(t);
@@ -1092,23 +1212,46 @@ function toast(text) {
 }
 
 /* ---------------- modal ---------------- */
-function showModal(html) { const m = $("#modal"); m.innerHTML = `<div class="card"><button class="modal-x" data-close title="Close (Esc)" aria-label="Close">×</button>${html}</div>`; m.hidden = false; const f = $("input", m); if (f) f.focus(); }
-function hideModal() { const m = $("#modal"); m.hidden = true; m.innerHTML = ""; }
+let modalReturnFocus = null;
+function showModal(html) {
+  const m = $("#modal");
+  if (m.hidden) modalReturnFocus = document.activeElement;
+  m.innerHTML = `<div class="card" role="dialog" aria-modal="true"><button class="modal-x" data-close title="Close (Esc)" aria-label="Close">×</button>${html}</div>`;
+  m.hidden = false;
+  const f = $("input:not([type=hidden])", m) || $(".card .btn.primary", m) || $(".card button:not(.modal-x)", m);
+  if (f) f.focus();
+}
+function hideModal() {
+  const m = $("#modal"); m.hidden = true; m.innerHTML = "";
+  if (modalReturnFocus && document.contains(modalReturnFocus)) modalReturnFocus.focus();
+  modalReturnFocus = null;
+}
 $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" || e.target.closest("[data-close]")) hideModal(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#modal").hidden) hideModal(); });  // Esc = Cancel, as on the Mac
+document.addEventListener("keydown", (e) => {
+  const m = $("#modal");
+  if (e.key === "Escape" && !m.hidden) { hideModal(); return; }  // Esc = Cancel, as on the Mac
+  if (e.key === "Tab" && !m.hidden) {  // keep Tab inside the open dialog
+    const f = [...m.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")].filter((x) => !x.disabled && x.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    else if (!m.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    return;
+  }
+  // the sidebar and photo tiles work with Enter / Space too
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("#nav a[data-page], .tile")) { e.preventDefault(); e.target.click(); }
+});
 
 async function openBackup(path, source, password) {
+  const kind = pageForSource(source);
   try {
     const job = await post("/api/messages/open", password == null ? { path, source } : { path, source, password });
+    state.openJobs = state.openJobs || {}; state.openJobs[job.id] = kind;  // to know which page a failure belongs to
     watchJob(job);
   } catch (e) {
-    if (e.data && e.data.needs_password) {
-      showModal(`<h2 style="margin-top:0">🔒 Encrypted backup</h2><p class="muted">${esc(e.message)}</p>
-        <form id="pwform"><input type="password" id="pw" placeholder="Backup password" autocomplete="off">
-        <div class="row"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Unlock</button></div></form>
-        <p class="muted small">The password is used only to unlock this backup on this ${PC}. It is not saved.</p>`);
-      $("#pwform").onsubmit = (ev) => { ev.preventDefault(); const pw = $("#pw").value; hideModal(); if (pw) openBackup(path, source, pw); };
-    } else alert(e.message);
+    if (e.data && e.data.needs_password) { sourceFailed(kind, e.message, true); askSourcePassword(kind, e.message); }
+    else sourceFailed(kind, e.message);
   }
 }
 
@@ -1120,7 +1263,15 @@ document.addEventListener("click", async (e) => {
   const goto = e.target.closest("[data-go]");
   if (goto) { go(goto.dataset.go); return; }
   const cancel = e.target.closest("[data-job-cancel]");
-  if (cancel) { try { await post(`/api/jobs/${cancel.dataset.jobCancel}/cancel`); } catch (err) { toast(err.message); } return; }
+  if (cancel) {
+    const jid = cancel.dataset.jobCancel, job = state.jobs.get(jid);
+    if (job && job.kind === "backup") {
+      showModal(`<h2 style="margin-top:0">Stop this backup?</h2><p>If it's the first backup of this iPhone here, the unfinished copy is removed. An earlier backup stays as it was. Nothing on the iPhone changes.</p>
+        <div class="row"><span class="spacer"></span><button class="btn" data-close>Keep going</button><button class="btn primary danger" data-action="job-stop" data-job="${esc(jid)}">Stop backup</button></div>`);
+      return;
+    }
+    try { await post(`/api/jobs/${jid}/cancel`); } catch (err) { toast(err.message); } return;
+  }
   const dismiss = e.target.closest("[data-job-dismiss]");
   if (dismiss) { state.jobs.delete(dismiss.dataset.jobDismiss); renderJobs(); return; }
   const f = e.target.closest("[data-filter]");
@@ -1150,6 +1301,8 @@ document.addEventListener("click", async (e) => {
     else if (act === "retry") { state.infoError = state.photosError = state.appsError = null; await refreshDevices(); render(); }
     else if (act === "refresh-info") { state.info = null; state.storage = null; renderOverview(); }
     else if (act === "backup") { await startBackup(false); }
+    else if (act === "job-stop") { hideModal(); try { await post(`/api/jobs/${btn.dataset.job}/cancel`); } catch (err) { toast(err.message); } }
+    else if (act === "help") { await showHelp(); }
     else if (act === "devices") { showDevices(); }
     else if (act === "devices-show") { hideModal(); switchDevice(btn.dataset.udid); }
     else if (act === "devices-refresh") { await refreshDevices(); showDevices(); }
@@ -1229,8 +1382,10 @@ document.addEventListener("click", async (e) => {
     else if (act === "chatapp-export") { const V = state.data.appView; watchJob(await post(`/api/data/${state.data.session}/chatapps/${encodeURIComponent(V.app)}/export`, { make_pdf: V.makePdf, dest: state.data.dest })); renderAppChats(); }
     else if (act === "media-tab") { state.media.tab = btn.dataset.tab; state.media.sel = new Set(); renderMedia(); }
     else if (act === "media-reload") { state.media.error = null; renderMedia(); }
+    else if (act === "media-none") { state.media.sel.clear(); renderMedia(); }
+    else if (act === "media-dest") { const r = await post("/api/choose-folder"); if (r.path) { state.media.dest = r.path; renderMedia(); } }
     else if (act === "media-all") { const M = state.media; (M[M.tab === "music" ? "music" : "books"] || []).forEach((i) => M.sel.add(i.id)); renderMedia(); }
-    else if (act === "media-copy") { const M = state.media; const items = M[M.tab === "music" ? "music" : "books"]; watchJob(await post(`/api/devices/${encodeURIComponent(d.udid)}/media/copy`, { kind: M.tab === "music" ? "music" : "book", ids: items.filter((i) => M.sel.has(i.id)).map((i) => i.id) })); renderMedia(); }
+    else if (act === "media-copy") { const M = state.media; const items = M[M.tab === "music" ? "music" : "books"]; watchJob(await post(`/api/devices/${encodeURIComponent(d.udid)}/media/copy`, { kind: M.tab === "music" ? "music" : "book", dest: M.dest || null, ids: items.filter((i) => M.sel.has(i.id)).map((i) => i.id) })); renderMedia(); }
     else if (act === "xfer-mode") { state.xfer.mode = btn.dataset.mode; state.xfer.check = null; renderTransfer(); }
     else if (act === "xfer-swap") { const X = state.xfer; [X.from, X.to] = [X.to, X.from]; X.check = null; renderTransfer(); }
     else if (act === "xfer-check") { await runXferCheck(); }
@@ -1242,7 +1397,11 @@ document.addEventListener("click", async (e) => {
     else if (act === "conv-video") { state.conv.video = btn.dataset.v; renderConvert(); }
     else if (act === "conv-dest") { const r = await post("/api/choose-folder"); if (r.path) { state.conv.dest = r.path; renderConvert(); } }
     else if (act === "conv-go") { const C = state.conv; watchJob(await post("/api/convert", { paths: C.paths, next_to_originals: C.nextTo, dest: C.dest, photo_format: C.photo, video_preset: C.video })); renderConvert(); }
-    else if (act === "open-data") { if (!isDataPage()) go("data"); openData(btn.dataset.path); }
+    else if (act === "source-change") { if (!state.backups) state.backups = await api("/api/backups"); showSourcePicker(); }
+    else if (act === "source-use") { const b = ((state.backups || {}).backups || []).find((x) => x.path === btn.dataset.path); hideModal(); if (b) useSource(srcFrom(b), isDataPage() || isChatPage() ? null : "data"); }
+    else if (act === "source-unlock") { askSourcePassword(KIND_OF[state.page]); }
+    else if (act === "wa-switch") { const W = chatSlot("whatsapp"); W.wantSource = W.source === "whatsapp_business" ? "whatsapp" : "whatsapp_business"; closeQuietly("messages", W.session, null); Object.assign(W, { session: null, chats: [], chatId: null, preview: null, checked: new Set() }); delete (state.sourceError || {}).whatsapp; render(); }
+    else if (act === "open-data") { const b = ((state.backups || {}).backups || []).find((x) => x.path === btn.dataset.path); if (b) useSource(srcFrom(b), "data"); }
     else if (act === "contacts-export") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: ["contacts"], dest: state.data.dest, include_chats: false, make_pdf: false })); }
     else if (act === "pro-info") showProInfo();
     else if (act === "pro-key") showProKey();
@@ -1250,7 +1409,7 @@ document.addEventListener("click", async (e) => {
     else if (act === "pro-remove") { await post("/api/licence/deactivate"); hideModal(); await refreshLicence(); toast("Removed the Pro key from this computer."); }
     else if (act === "get-apple-devices") { await post("/api/open-apple-devices"); toast("Opened Apple Devices in the Microsoft Store. Install it, then plug in the iPhone."); }
     else if (act === "contacts-to-mac") { const r = await post(`/api/data/${state.data.session}/contacts-to-mac`); toast(`Opened ${r.count} contacts in ${ON_MAC ? "the Contacts app" : "your contacts app"}. Confirm the import there.`); }
-    else if (act === "close-data") { await post(`/api/data/${state.data.session}/close`); state.data = newDataSlot(); renderData(); }
+    else if (act === "close-data") { showSourcePicker(); }
     else if (act === "choose-data-dest") { const r = await post("/api/choose-folder"); if (r.path) { state.data.dest = r.path; renderData(); } }
     else if (act === "export-data-all") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: [], dest: state.data.dest, include_chats: state.data.includeChats, make_pdf: state.data.makePdf })); renderData(); }
     else if (act === "export-data-kind") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: [btn.dataset.kind], dest: state.data.dest, include_chats: false, make_pdf: state.data.makePdf })); renderData(); }
@@ -1280,8 +1439,8 @@ document.addEventListener("click", async (e) => {
       const job = await post(`/api/devices/${encodeURIComponent(d.udid)}/photos/export`, { ids: [...state.selected], dest: state.photoDest, convert_heic: state.opts.convertHeic, include_live: state.opts.includeLive });
       watchJob(job); renderPhotos();
     }
-    else if (act === "open-chats") { const page = pageForSource(btn.dataset.source); if (state.page !== page) go(page); openBackup(btn.dataset.path, btn.dataset.source); }
-    else if (act === "close-backup") { const M = chatSlot(); await post(`/api/messages/${M.session}/close`); Object.assign(M, { session: null, chats: [], chatId: null, preview: null, checked: new Set() }); render(); }
+    else if (act === "open-chats") { const b = ((state.backups || {}).backups || []).find((x) => x.path === btn.dataset.path); const page = pageForSource(btn.dataset.source); if (btn.dataset.source === "whatsapp_business") chatSlot("whatsapp").wantSource = "whatsapp_business"; if (b) useSource(srcFrom(b), page); }
+    else if (act === "close-backup") { showSourcePicker(); }
     else if (act === "export-messages") {
       const M = chatSlot();
       watchJob(await post(`/api/messages/${M.session}/export`, { chat_ids: [...M.checked], dest: M.dest, include_attachments: M.attachments, make_pdf: M.makePdf }));
@@ -1289,7 +1448,7 @@ document.addEventListener("click", async (e) => {
     }
   } catch (err) {
     if (err.data && err.data.needs_pro) { showPro(err.data); return; }
-    showModal(`<h2 style="margin-top:0">That didn't work</h2><p>${esc(err.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`);
+    showModal(`<h2 style="margin-top:0">That didn't work</h2><p>${esc(err.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`);
   }
 });
 document.addEventListener("change", (e) => {

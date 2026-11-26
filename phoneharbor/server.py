@@ -183,11 +183,17 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         return page.replace("__PH_TOKEN__", token).replace("__PH_DEMO__", "true" if demo else "false").replace(
             "__PH_VERSION__", asset_tag
-        ).replace("__PH_OS__", "mac" if system.IS_MAC else "windows").replace("__PH_PC__", "Mac" if system.IS_MAC else "PC")
+        ).replace("__PH_OS__", "mac" if system.IS_MAC else "windows").replace("__PH_PC__", "Mac" if system.IS_MAC else "PC").replace(
+            "__PH_APPVER__", __version__)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     # ---------------- devices
+    @app.get("/api/about")
+    async def about():
+        return {"version": __version__, "log": str(paths.LOG_FILE) if paths.LOG_FILE.exists() else None,
+                "data_export": str(paths.DEFAULT_DATA_EXPORT)}
+
     @app.get("/api/devices")
     async def list_devices():
         try:
@@ -386,10 +392,10 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         if jobs.busy(("transfer",)):
             raise UserFacingError("A transfer is running. Back up when it has finished.")
         if demo:
-            return JSONResponse({"error": "Sample backups need a real iPhone."}, status_code=400)
+            return JSONResponse({"error": "Data-only backups need a real iPhone."}, status_code=400)
         from . import sample
 
-        return jobs.start("backup", "Making a sample backup", lambda j: sample.run_sample_backup(j, devices, udid), udid).to_dict()
+        return jobs.start("backup", "Making a data-only backup", lambda j: sample.run_sample_backup(j, devices, udid), udid).to_dict()
 
     # ---------------- backups & messages
     @app.get("/api/backups")

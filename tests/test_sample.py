@@ -117,10 +117,10 @@ def test_sample_run_is_marked_and_never_a_real_backup(mods, monkeypatch):
     assert mods.backups.last_backup_date("UDID-S") is None  # the check-up still says "no backup"
     from phoneharbor.errors import UserFacingError
 
-    with pytest.raises(UserFacingError, match="only for sample"):
+    with pytest.raises(UserFacingError, match="only for data-only"):
         mods.backups.check_location(mods.backups.sample_root())  # can't be chosen as the backup place
     shutil.copytree(folder, mods.paths.BACKUPS / "UDID-S")  # even if a sample were copied into the backup place…
-    with pytest.raises(UserFacingError, match="sample backup"):  # …a real backup never builds on it
+    with pytest.raises(UserFacingError, match="data-only backup"):  # …a real backup never builds on it
         asyncio.run(mods.backups.run_backup(J(), Devices(), "UDID-S", mods.paths.BACKUPS))
 
 

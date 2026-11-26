@@ -86,7 +86,7 @@ function ring(pct, color, center, caption, size = 92) {
   const r = 38, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, Number(pct) || 0));
   return `<div class="ring"><svg width="${size}" height="${size}" viewBox="0 0 92 92" aria-hidden="true">
     <circle cx="46" cy="46" r="${r}" fill="none" stroke="#e7ecf0" stroke-width="9"/>
-    <circle cx="46" cy="46" r="${r}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"
+    <circle cx="46" cy="46" r="${r}" fill="none" style="stroke:${color}" stroke-width="9" stroke-linecap="round"
       stroke-dasharray="${(c * v) / 100} ${c}" transform="rotate(-90 46 46)"/>
     <text x="46" y="51" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,sans-serif" font-size="17" font-weight="700" fill="#15202b">${center}</text></svg>
     <div class="ring-cap">${caption}</div></div>`;
