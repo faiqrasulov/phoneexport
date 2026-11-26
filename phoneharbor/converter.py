@@ -59,7 +59,8 @@ def _tool_env() -> dict[str, str]:
     return env
 
 
-def _mac_convert(src: Path, out: Path, target_ext: str, photo_format: str, quality: int, video_preset: str) -> tuple[bool, str]:
+def _mac_convert(src: Path, out: Path, target_ext: str, photo_format: str, quality: int, video_preset: str,
+                 progress=None) -> tuple[bool, str]:
     from . import spawn  # macOS only
 
     if target_ext == ".mp4":
@@ -69,7 +70,8 @@ def _mac_convert(src: Path, out: Path, target_ext: str, photo_format: str, quali
         cmd = ["/usr/bin/sips", "-s", "format", photo_format] + (["-s", "formatOptions", str(int(quality))] if photo_format == "jpeg" else [])
         cmd, how = cmd + [str(src), "--out", str(out)], "child"
     out.unlink(missing_ok=True)
-    proc = spawn.run_as_job(cmd, src.parent) if how == "job" else spawn.run(cmd, _tool_env())
+    tick = (lambda: progress(0.0)) if progress else None  # lets Stop end a long video conversion
+    proc = spawn.run_as_job(cmd, src.parent, tick=tick) if how == "job" else spawn.run(cmd, _tool_env())
     if proc.returncode == 0 and out.exists() and out.stat().st_size > 0:
         return True, ""
     text = (proc.stderr or proc.stdout or "").strip()
@@ -94,7 +96,7 @@ def _convert_one(f: Path, target_ext: str, photo_format: str, quality: int, vide
             return False, "Windows did not let PhoneHarbor open this file. Close any program that has it open and try again."
         out = work / f"result{target_ext}"
         if system.IS_MAC:
-            ok, reason = _mac_convert(src, out, target_ext, photo_format, quality, video_preset)
+            ok, reason = _mac_convert(src, out, target_ext, photo_format, quality, video_preset, progress)
         elif target_ext == ".mp4":
             ok, reason = system.video_to_mp4(src, out, video_preset, progress)
         else:

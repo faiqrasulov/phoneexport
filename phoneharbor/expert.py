@@ -52,6 +52,11 @@ def _jsonable(v: Any, depth: int = 0) -> Any:
     return v
 
 
+def _q(name) -> str:
+    """An SQLite table or column name in quotes, with any quote inside doubled (a table named we"ird crashed the list)."""
+    return '"' + str(name).replace('"', '""') + '"'
+
+
 def view_file(s: DataSession, domain: str, rel: str) -> dict[str, Any]:
     """What is this file, and what is in it? Plist tree, database tables, text, image or a hex preview."""
     path = _extract_for_view(s, domain, rel)
@@ -64,7 +69,7 @@ def view_file(s: DataSession, domain: str, rel: str) -> dict[str, Any]:
             tables = []
             for (name,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"):
                 try:
-                    n = con.execute(f'SELECT COUNT(*) FROM "{name.replace(chr(34), chr(34) * 2)}"').fetchone()[0]
+                    n = con.execute(f'SELECT COUNT(*) FROM {_q(name)}').fetchone()[0]
                 except sqlite3.DatabaseError:
                     n = None
                 tables.append({"name": name, "rows": n})
@@ -399,13 +404,13 @@ def _app_sqlite_files(s: DataSession, app: str) -> list[tuple[str, str, Path]]:
 def _chat_tables(con: sqlite3.Connection) -> list[dict[str, Any]]:
     specs = []
     for (table,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
-        cols = [r[1] for r in con.execute(f'PRAGMA table_info("{table}")')]
+        cols = [r[1] for r in con.execute(f'PRAGMA table_info({_q(table)})')]
         text = next((c for c in cols if _TEXT_COL.match(c)), None)
         when = next((c for c in cols if _TIME_COL.match(c)), None)
         if not text or not when:
             continue
         try:
-            n = con.execute(f'SELECT COUNT(*) FROM "{table}" WHERE "{text}" IS NOT NULL AND "{text}" != \'\'').fetchone()[0]
+            n = con.execute(f'SELECT COUNT(*) FROM {_q(table)} WHERE {_q(text)} IS NOT NULL AND {_q(text)} != \'\'').fetchone()[0]
         except sqlite3.DatabaseError:
             continue
         if n:
@@ -425,7 +430,7 @@ def _conv_titles(con: sqlite3.Connection, conv_col: Optional[str]) -> dict[Any, 
     name = next((c for c in _NAME_COL if c in cols), None)
     if not name or "Z_PK" not in cols:
         return {}
-    return {pk: str(t) for pk, t in con.execute(f'SELECT Z_PK, "{name}" FROM "{table}"') if t}
+    return {pk: str(t) for pk, t in con.execute(f'SELECT Z_PK, {_q(name)} FROM {_q(table)}') if t}
 
 
 def app_chats(s: DataSession, app: str) -> list[dict[str, Any]]:
@@ -440,9 +445,9 @@ def app_chats(s: DataSession, app: str) -> list[dict[str, Any]]:
                 t, tx, tm = spec["table"], spec["text"], spec["time"]
                 titles = _conv_titles(con, spec["conv"])
                 if spec["conv"]:
-                    groups = con.execute(f'SELECT "{spec["conv"]}", COUNT(*), MAX("{tm}") FROM "{t}" WHERE "{tx}" IS NOT NULL AND "{tx}" != \'\' GROUP BY 1').fetchall()
+                    groups = con.execute(f'SELECT {_q(spec["conv"])}, COUNT(*), MAX({_q(tm)}) FROM {_q(t)} WHERE {_q(tx)} IS NOT NULL AND {_q(tx)} != \'\' GROUP BY 1').fetchall()
                 else:
-                    groups = [(None, spec["count"], con.execute(f'SELECT MAX("{tm}") FROM "{t}"').fetchone()[0])]
+                    groups = [(None, spec["count"], con.execute(f'SELECT MAX({_q(tm)}) FROM {_q(t)}').fetchone()[0])]
                 for conv, n, last in groups:
                     if conv is None and spec["conv"]:
                         title = "Other messages"
@@ -470,15 +475,15 @@ def app_messages(s: DataSession, app: str, key: str, limit: Optional[int] = None
         spec = next((x for x in _chat_tables(con) if x["table"] == table), None)
         if not spec:
             raise UserFacingError("That conversation is no longer available.")
-        cols = [f'"{spec["text"]}"', f'"{spec["time"]}"', f'"{spec["me"]}"' if spec["me"] else "NULL", f'"{spec["sender"]}"' if spec["sender"] else "NULL"]
-        where = f'"{spec["text"]}" IS NOT NULL AND "{spec["text"]}" != \'\''
+        cols = [f'{_q(spec["text"])}', f'{_q(spec["time"])}', f'{_q(spec["me"])}' if spec["me"] else "NULL", f'{_q(spec["sender"])}' if spec["sender"] else "NULL"]
+        where = f'{_q(spec["text"])} IS NOT NULL AND {_q(spec["text"])} != \'\''
         args: list[Any] = []
         if spec["conv"] and conv != "":
-            where += f' AND CAST("{spec["conv"]}" AS TEXT) = ?'
+            where += f' AND CAST({_q(spec["conv"])} AS TEXT) = ?'
             args.append(conv)
         elif spec["conv"]:
-            where += f' AND "{spec["conv"]}" IS NULL'
-        rows = con.execute(f'SELECT {", ".join(cols)} FROM "{table}" WHERE {where} ORDER BY "{spec["time"]}"', args).fetchall()
+            where += f' AND {_q(spec["conv"])} IS NULL'
+        rows = con.execute(f'SELECT {", ".join(cols)} FROM {_q(table)} WHERE {where} ORDER BY {_q(spec["time"])}', args).fetchall()
     finally:
         con.close()
     if limit:

@@ -10,6 +10,7 @@ Every run first makes a backup of the receiving device, so it can be put back.
 """
 from __future__ import annotations
 
+import asyncio
 import plistlib
 import shutil
 import sqlite3
@@ -182,6 +183,8 @@ async def run_transfer(job: Job, devices, source: str, target: str, mode: str, p
     root = settings.backup_root()
     s_name, t_name = check["source"]["name"], check["target"]["name"]
     if mode == "everything":
+        if check["source"]["encrypted"] and not password:  # say so now, not after hours of backing up
+            raise UserFacingError(f"{s_name} makes encrypted backups. Type its backup password to copy everything.")
         await backups.run_backup(job, devices, target, root, (0, 25), f"Safety backup of {t_name}")
         await backups.run_backup(job, devices, source, root, (25, 60), f"Backing up {s_name}")
         await backups.run_restore(job, devices, target, root, source, password=password, system=True, reinstall_apps=True,
@@ -194,12 +197,15 @@ async def run_transfer(job: Job, devices, source: str, target: str, mode: str, p
     job.update(progress=60, detail=f"Putting {APP_LABELS[mode]} from {s_name} into a copy of {t_name}'s backup…")
     work_root = root / WORK_FOLDER
     work = work_root / target
-    _clone_backup(root / target, work)
+    # In a thread: on Windows or an exFAT drive this is a full copy of a large backup, and on the event loop it
+    # froze the whole window. A leftover from a force-quit earlier is removed first.
+    await asyncio.to_thread(shutil.rmtree, work_root, True)
     try:
-        merged = merge_app_data(root / source, work, bundle)
+        await asyncio.to_thread(_clone_backup, root / target, work)
+        merged = await asyncio.to_thread(merge_app_data, root / source, work, bundle)
         await backups.run_restore(job, devices, target, work_root, target, system=False, reinstall_apps=False,
                                   span=(65, 100), label=f"Moving {APP_LABELS[mode]} onto {t_name}")
     finally:
-        shutil.rmtree(work_root, ignore_errors=True)
+        await asyncio.to_thread(shutil.rmtree, work_root, True)
     return {"mode": mode, "source": s_name, "target": t_name, "safety_backup": str(root / target), "files": merged["files_copied"],
             "next": f"When {t_name} has restarted, open {APP_LABELS[mode]} and verify the same phone number."}

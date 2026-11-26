@@ -632,6 +632,8 @@ async function showLocationPicker() {
 }
 async function startBackup(force) {
   const d = device();
+  if (state.startingBackup) return;  // a double-click must not ask for two backups
+  state.startingBackup = true;
   try {
     watchJob(await post(`/api/devices/${encodeURIComponent(d.udid)}/backup${force ? "?force=true" : ""}`));
     render();
@@ -646,7 +648,7 @@ async function startBackup(force) {
         <div class="row" style="margin-top:16px"><button class="btn" data-close>Cancel</button><button class="btn" data-action="backup-force">Back up anyway</button><span class="spacer"></span><button class="btn primary" data-action="choose-location">${L.external ? "Choose another drive" : "Choose an external drive"}</button></div>
         <div class="note info" style="margin-top:14px">Only need your messages, chats and contacts? A <b>data-only backup</b> keeps those (about 1–3 GB) and skips photos and videos. <button class="btn link" data-action="sample-ask">Make a data-only backup</button></div>`);
     } else throw e;
-  }
+  } finally { state.startingBackup = false; }
 }
 
 /* ---- Phase 2b: recover deleted, other chat apps, file viewer, app files ---- */
@@ -914,6 +916,11 @@ async function pollJobs() {
     }
   } finally { polling = false; }
 }
+/* When another backup is opened, close the one shown before, so its decrypted working copies don't stay
+   on disk until PhoneHarbor quits. The server refuses while an export still reads it; that's fine. */
+function closeQuietly(kind, oldSession, newSession) {
+  if (oldSession && oldSession !== newSession) post(`/api/${kind}/${oldSession}/close`).catch(() => {});
+}
 function onJobFinished(j) {
   if (j.kind === "pair") { state.jobs.delete(j.id); refreshDevices(); return; }
   if (j.kind === "backup") { state.info = null; if (["backups", "overview"].includes(state.page)) render(); autoOpenAfterBackup(j); }
@@ -922,6 +929,7 @@ function onJobFinished(j) {
     if (j.status === "done") {
       const page = pageForSource(j.result.source);
       const slot = state.chat[page];
+      closeQuietly("messages", slot.session, j.result.session);  // the backup opened before: free its working copies
       Object.assign(slot, { session: j.result.session, source: j.result.source, label: j.result.label, device: j.result.device, chats: j.result.chats, chatId: null, checked: new Set(), preview: null, query: "", dest: slot.dest || j.result.default_dest });
       go(page);
     } else if (j.error) showModal(`<h2 style="margin-top:0">Couldn't open the backup</h2><p>${esc(j.error)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`);
@@ -931,6 +939,7 @@ function onJobFinished(j) {
     state.jobs.delete(j.id);
     if (j.status === "done") {
       const r = j.result;
+      closeQuietly("data", state.data.session, r.session);
       state.data = Object.assign(newDataSlot(), { session: r.session, device: r.device, ios: r.ios, backupDate: r.backup_date, counts: r.counts, labels: r.labels, dest: state.data.dest || r.default_dest });
       go(state.page === "contacts" ? "contacts" : "data");
     } else if (j.error) showModal(`<h2 style="margin-top:0">Couldn't open the backup</h2><p>${esc(j.error)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`);
@@ -962,7 +971,7 @@ function doneText(j) {
   if (j.kind === "backup" && r.sample) return `Data-only backup finished: kept ${r.kept_gb} GB (${r.kept_files} files), skipped ${r.skipped_files} files.`;
   if (j.kind === "backup") return `Backup finished${r.encrypted ? " (encrypted)" : ""}.`;
   if (j.kind === "photos") return `Copied ${r.count} item${r.count === 1 ? "" : "s"}${r.converted ? `, ${r.converted} saved as JPEG` : ""}.`;
-  if (j.kind === "media") return `Copied ${r.count} item${r.count === 1 ? "" : "s"}.`;
+  if (j.kind === "media") return `Copied ${r.count} item${r.count === 1 ? "" : "s"}.${r.failed && r.failed.length ? ` ${r.failed.length} could not be copied (${r.failed[0].name}: ${r.failed[0].reason})` : ""}`;
   if (j.kind === "export-data" && r.chats != null) return `Exported ${r.chats} conversation${r.chats === 1 ? "" : "s"} (${r.messages} messages).`;
   if (j.kind === "export-data") return r.files != null ? `Saved ${r.files} files.` : `Exported ${r.sections} section${r.sections === 1 ? "" : "s"}.`;
   if (j.kind === "file") return "Saved.";

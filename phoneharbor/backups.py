@@ -275,6 +275,29 @@ async def run_backup(job: Job, devices, udid: str, root: Optional[Path] = None, 
     return {"folder": str(folder), "encrypted": bool(encrypted), "location": location["name"]}
 
 
+def check_backup_password(folder: Path, password: str) -> None:
+    """Raise a plain message when an encrypted backup has no password, or the wrong one."""
+    if not _load_plist(folder / "Manifest.plist").get("IsEncrypted"):
+        return
+    if not password:
+        raise UserFacingError("This backup is encrypted. Type its backup password (the one set for encrypted "
+                              "backups of that iPhone) to copy it onto the other phone.")
+    from iphone_backup_decrypt import EncryptedBackup
+
+    enc = None
+    try:
+        enc = EncryptedBackup(backup_directory=str(folder), passphrase=password)
+        enc.test_decryption()
+    except Exception as exc:  # noqa: BLE001 - a wrong password, or a damaged backup
+        raise UserFacingError("That backup password is not correct. Nothing on either phone was changed.") from exc
+    finally:
+        if enc is not None:
+            try:
+                enc._cleanup()  # noqa: SLF001 - removes its temporary decrypted database
+            except Exception:  # noqa: BLE001
+                pass
+
+
 async def run_restore(job: Job, devices, target_udid: str, backup_root: Path, source_udid: str, password: str = "",
                       system: bool = False, reinstall_apps: bool = True, span: tuple[float, float] = (0, 100),
                       label: str = "Restoring") -> None:
@@ -282,6 +305,9 @@ async def run_restore(job: Job, devices, target_udid: str, backup_root: Path, so
     from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
 
     lo, hi = span
+    # An encrypted backup restores only with its password. Without it the library logs an error and returns as
+    # if all went well, so the user was told "Done" while nothing was restored: check it here, before the phone.
+    await asyncio.to_thread(check_backup_password, backup_root / source_udid, password)
     job.cancellable = False  # stopping halfway would leave the phone half-restored: no Stop from here on
     ld = await devices.paired_lockdown(target_udid)
     async with Mobilebackup2Service(ld) as mb:

@@ -26,6 +26,7 @@ from .errors import UserFacingError
 from .jobs import Job
 from .messages import (
     _CSS,
+    _link,
     BackupReader,
     _load_plist,
     apple_time,
@@ -70,8 +71,8 @@ def _iso(dt: Optional[datetime]) -> Optional[str]:
 
 def _unix_time(v: Any) -> Optional[datetime]:
     try:
-        return (UNIX_EPOCH + timedelta(seconds=float(v))).astimezone() if v else None
-    except (TypeError, ValueError):
+        return system.to_local(UNIX_EPOCH + timedelta(seconds=float(v))) if v else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -210,7 +211,7 @@ def _fmt(iso: Optional[str], with_time: bool = True) -> str:
         return ""
     dt = datetime.fromisoformat(iso)
     if dt.tzinfo is not None:
-        dt = dt.astimezone()  # show in the Mac's own time zone
+        dt = system.to_local(dt)  # show in the computer's own time zone
     return dt.strftime("%Y-%m-%d %H:%M") if with_time else dt.strftime("%Y-%m-%d")
 
 
@@ -777,7 +778,7 @@ class DataSession:
                 except UserFacingError:
                     continue
                 try:
-                    res = chat.export(_Silent(), [], out / chat.label, include_attachments=True, make_pdf=make_pdf)
+                    res = chat.export(_Silent(job), [], out / chat.label, include_attachments=True, make_pdf=make_pdf)
                 finally:
                     chat.close()
                 rel = Path(res["folder"]).relative_to(out)
@@ -826,7 +827,7 @@ class DataSession:
                 lines.append(f"NOTE:{_vescape(c['note'])}")
             lines.append("END:VCARD")
             cards.append("\r\n".join(lines))
-        (folder / "contacts.vcf").write_text("\r\n".join(cards) + "\r\n", encoding="utf-8")
+        (folder / "contacts.vcf").write_bytes(("\r\n".join(cards) + "\r\n").encode("utf-8"))  # bytes: Windows would double the \r
         rows = [[c["name"], c["org"], "; ".join(f"{l}: {v}" if l else v for l, v in c["phones"]),
                  "; ".join(v for _, v in c["emails"]), c["birthday"]] for c in items]
         headers = ["Name", "Company", "Phones", "E-mails", "Birthday"]
@@ -869,6 +870,10 @@ class DataSession:
             domain, rel = it["audio"]
             stem = safe_name(f"{_fmt(it['time']).replace(':', '.')} {it.get('title') or it.get('who') or ''}".strip(), 100)
             target = folder / "audio" / f"{stem}{Path(rel).suffix}"
+            n = 2
+            while target.exists() or target.with_suffix(".m4a").exists():  # two recordings in the same minute
+                target = folder / "audio" / f"{stem} ({n}){Path(rel).suffix}"
+                n += 1
             ok = self.reader.extract(domain, rel, target)
             playable = target
             if ok and target.suffix.lower() == ".amr":
@@ -878,7 +883,7 @@ class DataSession:
             label = it.get("title") or it.get("who") or ""
             rows.append([_fmt(it["time"]), label, it.get("number", ""), it["duration_s"], target.name if ok else "(not in backup)"])
             players.append(f"<div class=note><h3>{html.escape(label)}</h3><div class=m>{html.escape(_fmt(it['time']))} · {it['duration_s']} s</div>"
-                           + (f"<audio controls preload=none src='audio/{html.escape(playable.name)}'></audio>" if ok else "Sound file not in this backup.")
+                           + (f"<audio controls preload=none src='{_link('audio/' + playable.name)}'></audio>" if ok else "Sound file not in this backup.")
                            + "</div>")
         name = "voicemail" if kind == "voicemail" else "voice_memos"
         headers = ["Time", "From / title", "Number", "Seconds", "File"]
@@ -913,7 +918,7 @@ class DataSession:
                 lines.append(f"RRULE:{e['repeats']}")
             lines.append("END:VEVENT")
         lines.append("END:VCALENDAR")
-        (folder / "calendar.ics").write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
+        (folder / "calendar.ics").write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))  # bytes: Windows would double the \r
         headers = ["Start", "End", "All day", "Title", "Calendar", "Location", "Repeats"]
         rows = [[_fmt(e["start"], not e["all_day"]), _fmt(e["end"], not e["all_day"]), "yes" if e["all_day"] else "", e["title"],
                  e["calendar"], e["location"], e["repeats"]] for e in items]
@@ -1011,8 +1016,14 @@ class DataSession:
 
 
 class _Silent:
+    """Keeps a part of a bigger export from moving its progress bar, but still lets Stop through."""
+
+    def __init__(self, job=None) -> None:
+        self.job = job
+
     def update(self, progress=None, detail=None):
-        pass
+        if self.job is not None:
+            self.job.update()  # no new numbers: only checks whether the user pressed Stop
 
 
 def _file_meta(blob: Optional[bytes]) -> tuple[Optional[int], Optional[str]]:

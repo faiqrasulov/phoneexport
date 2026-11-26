@@ -60,7 +60,7 @@ def run(cmd: list[str], env: dict[str, str], timeout: Optional[float] = None) ->
                                        b"".join(chunks[out_r]).decode(errors="replace"), b"".join(chunks[err_r]).decode(errors="replace"))
 
 
-def run_as_job(cmd: list[str], work, timeout: float = 4 * 3600) -> subprocess.CompletedProcess:
+def run_as_job(cmd: list[str], work, timeout: float = 4 * 3600, tick=None) -> subprocess.CompletedProcess:
     """Run a tool as its own one-off launchd job in the user's session, then remove the job.
 
     Why: inside PhoneHarbor opened from Applications, Apple's video decoder service refused to work for
@@ -91,6 +91,8 @@ def run_as_job(cmd: list[str], work, timeout: float = 4 * 3600) -> subprocess.Co
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             time.sleep(0.5)
+            if tick is not None:
+                tick()  # raises when the user pressed Stop; `finally` below then ends the job
             p = subprocess.run(["/bin/launchctl", "print", target], capture_output=True, text=True)
             if p.returncode != 0:
                 break  # the job is gone

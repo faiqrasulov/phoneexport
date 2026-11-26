@@ -86,9 +86,9 @@ def main() -> None:
 
     port = args.port or _free_port()
     app = create_app(demo=demo, token=args.token)
-    url = f"http://127.0.0.1:{port}/"
+    url = f"http://127.0.0.1:{port}/?t={app.state.token}"  # the page is only served with its token
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", lifespan="on"))
-    logging.getLogger("phoneharbor").info("starting on %s (demo=%s)", url, demo)
+    logging.getLogger("phoneharbor").info("starting on http://127.0.0.1:%s/ (demo=%s)", port, demo)  # no token in the log
 
     if args.serve_only:
         print(url, flush=True)

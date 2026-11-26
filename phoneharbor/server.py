@@ -133,14 +133,17 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     app.state.jobs = jobs
     asset_tag = f"{__version__}-{secrets.token_hex(4)}"  # new per launch so the window never shows stale CSS/JS
 
+    def _token_ok(supplied: Optional[str]) -> bool:
+        # bytes: compare_digest raises on non-ASCII text, which turned a junk token into a 500 instead of a 403
+        return bool(supplied) and secrets.compare_digest(supplied.encode("utf-8"), token.encode("utf-8"))
+
     @app.middleware("http")
     async def guard(request: Request, call_next):
         host = (request.headers.get("host") or "").split(":")[0]
         if host not in ("127.0.0.1", "localhost"):
             return JSONResponse({"error": "Forbidden host."}, status_code=403)  # blocks DNS-rebinding pages
         if request.url.path.startswith("/api/"):
-            supplied = request.headers.get("x-ph-token") or request.query_params.get("t")
-            if not supplied or not secrets.compare_digest(supplied, token):
+            if not _token_ok(request.headers.get("x-ph-token") or request.query_params.get("t")):
                 return JSONResponse({"error": "Forbidden."}, status_code=403)
         try:
             return await call_next(request)
@@ -166,7 +169,13 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     # ---------------- interface
     @app.get("/", response_class=HTMLResponse)
-    async def index():
+    async def index(request: Request):
+        # The page carries the token, so it is only given to the window PhoneHarbor opened (its address holds the
+        # token). Before, any program on this computer could load "/" and read the token out of it.
+        if not _token_ok(request.query_params.get("t")):
+            return HTMLResponse("<!doctype html><meta charset=utf-8><title>PhoneHarbor</title><body style='font:15px "
+                                "-apple-system,Segoe UI,sans-serif;padding:40px'>Open PhoneHarbor from its app icon.</body>",
+                                status_code=403)
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         return page.replace("__PH_TOKEN__", token).replace("__PH_DEMO__", "true" if demo else "false").replace(
             "__PH_VERSION__", asset_tag
@@ -349,6 +358,9 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
             check = await _space(udid)
             if not check["ok"]:
                 return JSONResponse({"error": check["message"], "needs_space": True, "check": check}, status_code=409)
+        existing = jobs.running("backup", udid)  # again: a second click may have started one during the space check
+        if existing:
+            return existing.to_dict()
         work = (lambda j: devices.demo_backup(j, udid)) if demo else (lambda j: backups.run_backup(j, devices, udid))
         return jobs.start("backup", "Backing up the iPhone", work, udid).to_dict()
 
@@ -407,8 +419,15 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
             sid, threaded=True,
         ).to_dict()
 
+    def _refuse_close_while_busy(sid: str) -> None:
+        # An export reads the open backup in a thread; closing it underneath failed with a raw SQLite error and
+        # left a half-written folder.
+        if jobs.running("messages", sid) or jobs.running("export-data", sid):
+            raise UserFacingError("This backup is being exported. Wait until that finishes, or press Stop, then close it.")
+
     @app.post("/api/messages/{sid}/close")
     async def close_backup(sid: str):
+        _refuse_close_while_busy(sid)
         sessions.close(sid)
         return {"ok": True}
 
@@ -563,6 +582,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/data/{sid}/close")
     async def close_data(sid: str):
+        _refuse_close_while_busy(sid)
         sessions.close(sid)
         return {"ok": True}
 
@@ -649,7 +669,10 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     async def delete_backup(body: PathBody):
         folder = backups.known_backup_folder(body.path)
         udid = (backups.read_backup(folder, "") or {}).get("udid")
-        if udid and jobs.running("backup", udid):
+        # The folder is named after the phone's ID; compare without regard to letter case, since older phones'
+        # IDs can be written in upper case in one place and lower case in another.
+        ids = {x.lower() for x in (udid, folder.name) if x}
+        if any((j.target or "").lower() in ids for j in jobs.busy(("backup",))):
             raise UserFacingError("This iPhone is being backed up right now. Wait until it finishes.")
         if jobs.busy(("transfer",)):  # a transfer reads both phones' backups, and restores from one of them
             raise UserFacingError("A transfer is running and may need this backup. Wait until it finishes.")

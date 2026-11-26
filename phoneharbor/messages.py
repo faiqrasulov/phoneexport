@@ -46,7 +46,10 @@ def apple_time(value: Any) -> Optional[datetime]:
         return None
     if v > 1e12:  # iOS 11+ stores nanoseconds
         v /= 1e9
-    return (APPLE_EPOCH + timedelta(seconds=v)).astimezone()
+    try:
+        return system.to_local(APPLE_EPOCH + timedelta(seconds=v))
+    except OverflowError:  # a nonsense number in the database
+        return None
 
 
 def decode_attributed_body(blob: Optional[bytes]) -> Optional[str]:
@@ -158,7 +161,34 @@ class BackupReader:
                 self._enc.extract_file(relative_path=relative_path, domain_like=domain, output_filename=str(out))
         else:
             shutil.copyfile(src, out)
+        if out.exists() and not relative_path.endswith(("-wal", "-shm")):
+            self._with_journal(domain, relative_path, out)
         return out.exists()
+
+    def _with_journal(self, domain: str, relative_path: str, out: Path) -> None:
+        """If the backup also holds the database's journal (name-wal), take it along and fold it into the copy:
+        the newest messages can still be in it, and a reader that ignores it misses them."""
+        if not self.file_id(domain, relative_path + "-wal"):
+            return
+        wal = out.with_name(out.name + "-wal")
+        try:
+            if not self.extract(domain, relative_path + "-wal", wal):
+                return
+            if self.file_id(domain, relative_path + "-shm"):
+                self.extract(domain, relative_path + "-shm", out.with_name(out.name + "-shm"))
+            import sqlite3
+
+            con = sqlite3.connect(out)  # our own copy: writing to it is fine
+            try:
+                con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                con.execute("PRAGMA journal_mode=DELETE")  # a plain file again, so read-only opening needs no journal
+            finally:
+                con.close()
+        except Exception as exc:  # noqa: BLE001 - the database without its journal is still readable
+            log.info("could not fold in the journal of %s: %s", relative_path, exc)
+        finally:
+            for extra in (wal, out.with_name(out.name + "-shm")):
+                extra.unlink(missing_ok=True)
 
     def close(self) -> None:
         try:
@@ -602,20 +632,27 @@ td,th{padding:10px 14px;border-bottom:1px solid #eef0f2;text-align:left}th{backg
 """
 
 
+def _link(path: str) -> str:
+    """A relative file path as a link: URL-encoded first (a "#" or "%" in a name broke the link), then escaped."""
+    from urllib.parse import quote
+
+    return html.escape(quote(path.replace("\\", "/")))
+
+
 def _attachment_html(a: dict[str, Any]) -> str:
     local = a.get("local")
     name = html.escape(a.get("name") or "attachment")
     if not local:
         return f'<div class="file">📎 {name} (not in this backup)</div>'
-    href = html.escape(a.get("view") or local)
+    href = _link(a.get("view") or local)
     ext = Path(local).suffix.lower()
     if ext in IMAGE_EXT:
-        return f'<a href="{html.escape(local)}"><img loading="lazy" src="{href}" alt="{name}"></a>'
+        return f'<a href="{_link(local)}"><img loading="lazy" src="{href}" alt="{name}"></a>'
     if ext in VIDEO_EXT:
-        return f'<video controls preload="none" src="{html.escape(local)}"></video>'
+        return f'<video controls preload="none" src="{_link(local)}"></video>'
     if ext in AUDIO_EXT:
-        return f'<audio controls preload="none" src="{html.escape(local)}"></audio>'
-    return f'<div class="file">📎 <a href="{html.escape(local)}">{name}</a></div>'
+        return f'<audio controls preload="none" src="{_link(local)}"></audio>'
+    return f'<div class="file">📎 <a href="{_link(local)}">{name}</a></div>'
 
 
 def render_chat_html(chat: dict[str, Any], msgs: list[dict[str, Any]], with_attachments: bool) -> str:
@@ -651,7 +688,7 @@ def render_chat_html(chat: dict[str, Any], msgs: list[dict[str, Any]], with_atta
 
 def render_index_html(label: str, device: str, rows: list[tuple[dict[str, Any], str, int]]) -> str:
     trs = "".join(
-        f"<tr><td><a href='{html.escape(folder)}/chat.html'>{html.escape(chat['title'])}</a></td>"
+        f"<tr><td><a href='{_link(folder + '/chat.html')}'>{html.escape(chat['title'])}</a></td>"
         f"<td>{count}</td><td>{html.escape((chat.get('last') or '')[:10])}</td></tr>"
         for chat, folder, count in rows
     )

@@ -612,16 +612,14 @@ class DeviceManager:
             async def copy(afc: AfcService, src=src, target=target, pid=pid, start_bytes=base_bytes):
                 nonlocal done_bytes
                 size = sizes[pid]
-                handle = await afc.fopen(src)
-                try:
-                    with open(target, "wb") as fh:
-                        for offset in range(0, size, CHUNK):
-                            chunk = await afc.fread(handle, min(CHUNK, size - offset))
-                            fh.write(chunk)
-                            done_bytes = start_bytes + offset + len(chunk)
-                            job.update(progress=100 * done_bytes / total)
-                finally:
-                    await afc.fclose(handle)
+
+                def progressed(written: int) -> None:
+                    nonlocal done_bytes
+                    done_bytes = start_bytes + written
+                    job.update(progress=100 * done_bytes / total)
+
+                with open(target, "wb") as fh:
+                    await _read_exact(afc, src, fh, size, progressed)
                 st = await afc.stat(src)
                 ts = st.get("st_birthtime") or st.get("st_mtime")
                 if ts is not None:
@@ -629,7 +627,7 @@ class DeviceManager:
 
             try:
                 await self._afc_call(udid, copy)
-            except Exception:
+            except BaseException:  # also Stop: never leave a cut-off photo or video behind
                 target.unlink(missing_ok=True)
                 raise
             if convert_heic and target.suffix.lower() in (".heic", ".heif"):
@@ -653,17 +651,36 @@ def _mark_deleted(items: list[dict[str, Any]], trashed: Optional[set[str]]) -> N
             by_id[i["live_companion"]]["deleted"] = True
 
 
+async def _read_exact(afc: AfcService, src: str, fh, size: int, on_bytes=None) -> None:
+    """Copy exactly `size` bytes of a phone file into `fh`. A read that comes back short (the file changed, or the
+    connection hiccuped) raises OSError, so it is retried or reported, never saved as a cut-off file that looks fine."""
+    handle = await afc.fopen(src)
+    written = 0
+    try:
+        while written < size:
+            chunk = await afc.fread(handle, min(CHUNK, size - written))
+            if not chunk:
+                break
+            fh.write(chunk)
+            written += len(chunk)
+            if on_bytes is not None:
+                on_bytes(written)
+    finally:
+        await afc.fclose(handle)
+    if written != size:
+        raise OSError(f"{posixpath.basename(src)}: only {written} of {size} bytes arrived from the iPhone")
+
+
 async def _stream_from_phone(afc: AfcService, src: str, target: Path, size: int) -> None:
     """Copy a big file in chunks straight to disk (reading it whole was 15x slower and used its size in memory)."""
     part = target.with_name(target.name + ".part")
-    handle = await afc.fopen(src)
     try:
         with open(part, "wb") as fh:
-            for offset in range(0, size, CHUNK):
-                fh.write(await afc.fread(handle, min(CHUNK, size - offset)))
-    finally:
-        await afc.fclose(handle)
-    part.replace(target)
+            await _read_exact(afc, src, fh, size)
+        part.replace(target)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def trashed_from_library(folder: Path) -> set[str]:
@@ -796,6 +813,7 @@ async def list_books(manager: "DeviceManager", udid: str) -> list[dict[str, Any]
 async def copy_media(manager: "DeviceManager", job: Job, udid: str, items: list[dict[str, Any]], dest: Path, kind: str) -> dict[str, Any]:
     dest.mkdir(parents=True, exist_ok=True)
     done = 0
+    failed: list[dict[str, str]] = []
     for n, it in enumerate(items, 1):
         job.update(progress=100 * (n - 1) / max(1, len(items)), detail=f"Copying {it['title']} ({n} of {len(items)})")
         ext = posixpath.splitext(it["path"])[1] or (".epub" if kind == "book" else ".m4a")
@@ -806,11 +824,20 @@ async def copy_media(manager: "DeviceManager", job: Job, udid: str, items: list[
             if await afc.isdir(src):  # books are kept unpacked: zip them back into an .epub
                 await _zip_epub(afc, src, target)
             else:
-                await afc.pull(src, str(target), progress_bar=False)
+                size = int((await afc.stat(src))["st_size"])
+                with open(target, "wb") as fh:
+                    await _read_exact(afc, src, fh, size)
 
-        await manager._afc_call(udid, pull)
-        done += 1
-    return {"count": done, "folder": str(dest)}
+        try:
+            await manager._afc_call(udid, pull)
+            done += 1
+        except Exception as exc:  # noqa: BLE001 - one missing song must not stop the rest
+            target.unlink(missing_ok=True)
+            failed.append({"name": it["title"], "reason": friendly_error(exc)[:160]})
+        except BaseException:  # Stop: no half-copied file left behind
+            target.unlink(missing_ok=True)
+            raise
+    return {"count": done, "failed": failed, "folder": str(dest)}
 
 
 async def _zip_epub(afc: AfcService, src: str, target: Path) -> None:
@@ -880,7 +907,12 @@ async def save_app_file(manager: "DeviceManager", udid: str, bundle_id: str, pat
     try:
         if await svc.isdir(path):
             raise UserFacingError("Choose a file, not a folder.")
-        await svc.pull(path, str(target), progress_bar=False)
+        size = int((await svc.stat(path))["st_size"])
+        with open(target, "wb") as fh:
+            await _read_exact(svc, path, fh, size)
+    except BaseException:
+        target.unlink(missing_ok=True)  # no empty or cut-off file left with a normal name
+        raise
     finally:
         await svc.aclose()
     return target

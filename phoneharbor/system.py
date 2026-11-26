@@ -45,6 +45,18 @@ def apple_backup_folders(home: Path) -> list[Path]:
     return [home / "Library/Application Support/MobileSync/Backup"]
 
 
+# ---------------------------------------------------------------- time
+def to_local(dt):
+    """A UTC datetime in this computer's time zone. On Windows, .astimezone() fails for dates before 1970
+    (contact birthdays, or iOS's "no year" 1604), so fall back to today's offset instead of failing the page."""
+    from datetime import datetime, timezone
+
+    try:
+        return dt.astimezone()
+    except (OSError, OverflowError, ValueError):
+        return dt.astimezone(timezone(datetime.now().astimezone().utcoffset()))
+
+
 # ---------------------------------------------------------------- opening things
 def reveal(p: Path) -> None:
     """Show a file in Finder / File Explorer (selected), or open a folder."""
