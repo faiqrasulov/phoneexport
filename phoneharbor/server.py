@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, backups, paths, settings, system
+from . import __version__, backups, licence, paths, settings, system
 from .errors import AppleDevicesMissing, PasswordNeeded, UserFacingError, friendly_error
 from .jobs import Jobs
 from . import converter, expert, transfer
@@ -31,6 +31,10 @@ class PhotoExport(BaseModel):
     dest: Optional[str] = None
     convert_heic: bool = False
     include_live: bool = True
+
+
+class LicenceKey(BaseModel):
+    key: str
 
 
 class OpenBackup(BaseModel):
@@ -144,6 +148,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     async def on_error(_request: Request, exc: Exception):
         if isinstance(exc, PasswordNeeded):
             return JSONResponse({"error": str(exc), "needs_password": True}, status_code=401)
+        if isinstance(exc, licence.ProNeeded):  # the window shows the "Get Pro" screen
+            return JSONResponse({"error": str(exc), "needs_pro": True, "feature": exc.feature, **licence.status()}, status_code=402)
         status = 400 if isinstance(exc, (UserFacingError, ValueError)) else 500
         if status == 500:
             log.exception("unhandled error")
@@ -166,6 +172,29 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
             return {"devices": await devices.list_devices(), "demo": demo}
         except AppleDevicesMissing:  # Windows without Apple Devices / iTunes: the window shows how to fix it
             return {"devices": [], "demo": demo, "needs_apple_devices": True}
+
+    # ---------------- PhoneHarbor Pro
+    @app.get("/api/licence")
+    async def licence_status():
+        return licence.status()
+
+    @app.post("/api/licence/activate")
+    async def licence_activate(body: LicenceKey):
+        return await asyncio.to_thread(licence.activate, body.key)
+
+    @app.post("/api/licence/deactivate")
+    async def licence_deactivate():
+        return await asyncio.to_thread(licence.deactivate)
+
+    @app.post("/api/licence/buy")
+    async def licence_buy():
+        """Open the shop's checkout page in the computer's own browser."""
+        if not licence.BUY_URL:
+            raise UserFacingError("The shop opens when the beta ends. Until then everything is free.")
+        import webbrowser
+
+        webbrowser.open(licence.BUY_URL)
+        return {"ok": True}
 
     @app.post("/api/open-apple-devices")
     async def open_apple_devices():
@@ -201,6 +230,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/devices/{udid}/apps/{bundle_id}/files/save")
     async def app_file_save(udid: str, bundle_id: str, body: AppFile):
+        licence.require("app-files")
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_DATA_EXPORT / "App files"
         saved = await devices.save_app_file(udid, bundle_id, body.path, dest)
         return {"saved": str(saved)}
@@ -219,6 +249,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/devices/{udid}/media/copy")
     async def media_copy(udid: str, body: MediaCopy):
+        licence.require("media")
         if body.kind not in ("music", "book"):
             raise UserFacingError("Unknown kind of media.")
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_DATA_EXPORT / ("Music" if body.kind == "music" else "Books")
@@ -356,6 +387,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/messages/{sid}/export")
     async def export_messages(sid: str, body: MessagesExport):
+        licence.require("export-chats")
         s = sessions.get(sid)
         dest = Path(body.dest).expanduser() if body.dest else default_dest(s.kind)
         n = len(body.chat_ids) or "all"
@@ -415,6 +447,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/data/{sid}/export")
     async def data_export(sid: str, body: DataExport):
+        licence.require("export-data")
         s = data_session(sid)
         bad = [k for k in body.kinds if k not in KIND_LABELS]
         if bad:
@@ -428,6 +461,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     @app.post("/api/data/{sid}/contacts-to-mac")
     async def contacts_to_mac(sid: str):
         """Hand the contacts to the Mac's Contacts app as a vCard; Contacts itself asks the user before importing."""
+        licence.require("contacts")
         s = data_session(sid)
         folder = paths.WORK / f"contacts-{sid}"
         shutil.rmtree(folder, ignore_errors=True)
@@ -453,6 +487,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/data/{sid}/files/save")
     async def data_save(sid: str, body: SaveFile):
+        licence.require("file-save")
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_DATA_EXPORT / "Files"
         saved = await asyncio.to_thread(data_session(sid).save_file, body.domain, body.path, dest)
         return {"saved": str(saved)}
@@ -476,6 +511,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/data/{sid}/recover/{source}/save")
     async def data_recover_save(sid: str, source: str, body: Location):
+        licence.require("recover-save")
         s = data_session(sid)
         r = await asyncio.to_thread(expert.recover_deleted, s, source)
         dest = Path(body.path).expanduser() if body.path else paths.DEFAULT_DATA_EXPORT
@@ -492,6 +528,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/data/{sid}/chatapps/save")
     async def data_chatapps_save(sid: str, body: SaveApp):
+        licence.require("chatapps")
         s = data_session(sid)
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_DATA_EXPORT
         return jobs.start("export-data", f"Saving {body.app} data",
@@ -508,6 +545,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/data/{sid}/chatapps/{app_name}/export")
     async def data_app_export(sid: str, app_name: str, body: AppExport):
+        licence.require("chatapps")
         s = data_session(sid)
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_MESSAGES_EXPORT
         return jobs.start("export-data", f"Exporting {app_name} chats",
@@ -531,6 +569,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/transfer/start")
     async def transfer_start(body: TransferBody):
+        licence.require("transfer")
         mode = _mode(body.mode)
         if jobs.running("transfer"):
             raise UserFacingError("A transfer is already running.")
@@ -563,6 +602,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/convert")
     async def convert_start(body: ConvertBody):
+        licence.require("convert")
         n = len(converter.collect(body.paths))
         return jobs.start("convert", f"Converting {n} file{'s' if n != 1 else ''}",
                           lambda j: asyncio.to_thread(converter.convert, j, body.paths, body.next_to_originals, body.dest,
