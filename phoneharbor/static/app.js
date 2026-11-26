@@ -2,6 +2,12 @@
 "use strict";
 const TOKEN = document.querySelector('meta[name="ph-token"]').content;
 const DEMO = document.querySelector('meta[name="ph-demo"]').content === "true";
+// words for the computer PhoneHarbor runs on
+const ON_MAC = (document.querySelector('meta[name="ph-os"]') || {}).content !== "windows";
+const PC = ON_MAC ? "Mac" : "PC";  // "this Mac" / "this PC"
+const FILES = ON_MAC ? "Finder" : "File Explorer";
+const BIN = ON_MAC ? "Trash" : "Recycle Bin";
+const APPLE_APP = ON_MAC ? "Finder" : "Apple Devices";  // Apple's own app for iPhone backups
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -28,7 +34,7 @@ const authUrl = (u) => `${u}${u.includes("?") ? "&" : "?"}t=${encodeURIComponent
 function newDataSlot() { return { session: null, device: "", ios: "", backupDate: null, counts: {}, labels: {}, tab: "contacts", items: {}, totals: {}, query: "", dest: null, includeChats: true, makePdf: true, recoverSource: "messages", recover: {}, chatapps: null, open: new Set(), files: { domains: null, domain: null, path: "", entries: null } }; }
 function newChatSlot() { return { session: null, source: null, label: "", device: "", chats: [], chatId: null, checked: new Set(), query: "", preview: null, dest: null, attachments: true, makePdf: true }; }
 const state = {
-  page: "overview", devices: [], udid: null, deviceError: null,
+  page: "overview", devices: [], udid: null, deviceError: null, needsApple: false,
   info: null, infoFor: null, infoAt: 0, infoError: null,
   photos: null, photosFor: null, photosError: null, photoFilter: "all", selected: new Set(), anchor: null, shown: 600, photoDest: null,
   apps: null, appsFor: null, appsError: null, appsQuery: "",
@@ -67,6 +73,7 @@ async function refreshDevices() {
   try {
     const data = await api("/api/devices");
     state.deviceError = null;
+    if (state.needsApple !== !!data.needs_apple_devices) { state.needsApple = !!data.needs_apple_devices; render(); }
     const before = JSON.stringify(state.devices.map((d) => [d.udid, d.state]));
     state.devices = data.devices;
     if (!state.devices.some((d) => d.udid === state.udid)) {
@@ -87,7 +94,8 @@ function renderSide() {
   const d = device();
   const card = $("#device-card");
   if (!d) {
-    card.innerHTML = `<div class="dc">${deviceArt("", true, 30)}<div><div class="dname">No iPhone connected</div><div class="dmeta">${esc(state.deviceError || "Connect it with a cable.")}</div></div></div>`;
+    const hint = state.needsApple ? "Install Apple Devices first." : state.deviceError || "Connect it with a cable.";
+    card.innerHTML = `<div class="dc">${deviceArt("", true, 30)}<div><div class="dname">No iPhone connected</div><div class="dmeta">${esc(hint)}</div></div></div>`;
   } else {
     const dot = d.state === "ready" ? "good" : d.state === "needs_trust" ? "watch" : "bad";
     const status = d.state === "ready" ? `${esc(d.model || "")} · iOS ${esc(d.ios || "?")}` : d.state === "needs_trust" ? "Waiting for Trust" : esc(d.message || "Problem connecting");
@@ -105,18 +113,25 @@ const wallFor = (d) => (d && d.state === "ready" && !DEMO ? authUrl(`/api/device
 /* ---------------- shared states ---------------- */
 function needDevice(pageName) {
   const d = device();
+  if (!d && state.needsApple) {
+    return `<div class="empty">${deviceArt("", true, 112)}<h1>One free app first</h1>
+      <p class="sub">Windows needs Apple's own <b>Apple Devices</b> app to talk to an iPhone. PhoneHarbor uses its connection; you don't need to open it.</p>
+      <div class="steps">1. Click the button below and install Apple Devices from the Microsoft Store.<br>2. Plug in the iPhone and unlock it.<br>3. Come back here. PhoneHarbor finds the iPhone by itself.</div><br>
+      <button class="btn primary" data-action="get-apple-devices">Get Apple Devices</button>
+      <p class="muted small">Already have iTunes from apple.com? That works too: just plug the iPhone in. ${pageName === "overview" ? 'Backups and Messages on this ' + PC + ' work without a phone. <button class="btn link" data-go="backups">Open Backups</button>' : ""}</p></div>`;
+  }
   if (!d) {
     return `<div class="empty">${deviceArt("", true, 112)}<h1>Connect your iPhone</h1>
       <p class="sub">Use a USB cable, then unlock the iPhone.</p>
-      <div class="steps">1. Plug the iPhone into this Mac.<br>2. Unlock it with your passcode.<br>3. If asked, tap <b>Trust</b>.</div>
-      <p class="muted small">${pageName === "overview" ? 'Backups and Messages on this Mac work without a phone. <button class="btn link" data-go="backups">Open Backups</button>' : ""}</p></div>`;
+      <div class="steps">1. Plug the iPhone into this ${PC}.<br>2. Unlock it with your passcode.<br>3. If asked, tap <b>Trust</b>.</div>
+      <p class="muted small">${pageName === "overview" ? 'Backups and Messages on this ' + PC + ' work without a phone. <button class="btn link" data-go="backups">Open Backups</button>' : ""}</p></div>`;
   }
   if (d.state === "needs_trust") {
     const running = [...state.jobs.values()].some((j) => j.kind === "pair" && j.status === "running");
-    return `<div class="empty">${deviceArt("", true, 112)}<h1>Trust this Mac</h1>
-      <p class="sub">Your iPhone needs to allow this Mac before PhoneHarbor can read it.</p>
+    return `<div class="empty">${deviceArt("", true, 112)}<h1>Trust this ${PC}</h1>
+      <p class="sub">Your iPhone needs to allow this ${PC} before PhoneHarbor can read it.</p>
       <div class="steps">1. Keep the iPhone unlocked.<br>2. Click the button below.<br>3. On the iPhone, tap <b>Trust</b> and enter your passcode.</div><br>
-      <button class="btn primary" data-action="pair" ${running ? "disabled" : ""}>${running ? '<span class="spin"></span> Waiting for your iPhone…' : "Trust this Mac"}</button></div>`;
+      <button class="btn primary" data-action="pair" ${running ? "disabled" : ""}>${running ? '<span class="spin"></span> Waiting for your iPhone…' : "Trust this " + PC}</button></div>`;
   }
   if (d.state === "error") {
     return `<div class="empty">${deviceArt("", true, 112)}<h1>Can't reach the iPhone</h1><p class="sub">${esc(d.message)}</p>
@@ -197,7 +212,7 @@ async function renderOverview() {
     <div class="facts">
       ${fact("Storage", `${s.used_gb ?? "–"} GB used of ${s.total_gb ?? "–"} GB<div class="bar" style="margin-top:6px"><i style="width:${usedPct}%"></i></div>`)}
       ${fact("Battery", `${b.level ?? "–"}%${b.charging ? " · charging" : ""}${b.health_pct ? ` · health ≈${b.health_pct}%` : ""}${b.cycles ? ` · ${b.cycles} cycles` : ""}`)}
-      ${fact("Last backup on this Mac", i.last_backup ? `${esc(ago(i.last_backup))} <span class="muted small">(${esc(fmtDate(i.last_backup))})</span>` : "Never")}
+      ${fact("Last backup on this " + PC, i.last_backup ? `${esc(ago(i.last_backup))} <span class="muted small">(${esc(fmtDate(i.last_backup))})</span>` : "Never")}
       ${fact("Backup encryption", esc(enc))}
       ${fact("Serial number", esc(i.serial || "–"))}
       ${fact("Phone number", esc(i.phone_number || "–"))}
@@ -220,7 +235,7 @@ async function renderBackups() {
   } else {
     top = `<div class="card loc">${deviceArt("", true, 34)}<div><b>No iPhone connected</b><div class="muted small">Connect and unlock it to make a new backup. Backups already made are listed below.</div></div></div>`;
   }
-  main.innerHTML = pageHead("backups", "Backups", "Full backups in Apple's standard format. Finder can restore them too.") +
+  main.innerHTML = pageHead("backups", "Backups", `Full backups in Apple's standard format. ${APPLE_APP} can restore them too.`) +
     `<div class="grid2">${top}<div id="bloc" class="card loc">${loading("Checking…")}</div></div><div id="blist">${loading("Looking for backups…")}</div>`;
   try {
     state.backups = await api("/api/backups");
@@ -229,20 +244,20 @@ async function renderBackups() {
   const B = state.backups;
   $("#bloc").outerHTML = locationCard(B.location);
   const rows = B.backups.map((b) => `<tr>
-      <td><div class="row" style="flex-wrap:nowrap">${icon(b.source === "finder" ? "mac" : b.place && b.place !== "This Mac" ? "drive" : "backups", 34)}<div><b>${esc(b.name)}</b><div class="muted small">${esc(b.model)} · iOS ${esc(b.ios || "?")}${b.place ? " · " + esc(b.place) : ""}</div></div></div></td>
+      <td><div class="row" style="flex-wrap:nowrap">${icon(b.source === "finder" ? "mac" : b.place && b.place !== "This " + PC ? "drive" : "backups", 34)}<div><b>${esc(b.name)}</b><div class="muted small">${esc(b.model)} · iOS ${esc(b.ios || "?")}${b.place ? " · " + esc(b.place) : ""}</div></div></div></td>
       <td>${esc(fmtDate(b.date))}<div class="muted small">${esc(ago(b.date))}</div></td>
       <td class="num">${b.size_gb != null ? esc(b.size_gb) + " GB" : "–"}</td>
-      <td>${b.encrypted == null ? "" : b.encrypted ? '<span class="badge">🔒 Encrypted</span>' : '<span class="badge">Not encrypted</span>'} <span class="badge ${b.source === "phoneharbor" ? "brand" : ""}">${b.sample ? "Data only · can't restore" : b.source === "phoneharbor" ? "PhoneHarbor" : "Finder"}</span>${b.complete ? "" : ' <span class="badge">Incomplete</span>'}</td>
+      <td>${b.encrypted == null ? "" : b.encrypted ? '<span class="badge">🔒 Encrypted</span>' : '<span class="badge">Not encrypted</span>'} <span class="badge ${b.source === "phoneharbor" ? "brand" : ""}">${b.sample ? "Data only · can't restore" : b.source === "phoneharbor" ? "PhoneHarbor" : APPLE_APP}</span>${b.complete ? "" : ' <span class="badge">Incomplete</span>'}</td>
       <td class="num"><button class="btn small" data-action="open-chats" data-source="messages" data-path="${esc(b.path)}" ${b.complete ? "" : "disabled"}>Messages</button>
         <button class="btn small" data-action="open-chats" data-source="whatsapp" data-path="${esc(b.path)}" ${b.complete ? "" : "disabled"}>WhatsApp</button>
-        <button class="btn small" data-action="reveal" data-path="${esc(b.path)}">Show in Finder</button>
-        <button class="btn small danger" data-action="delete-backup-ask" data-path="${esc(b.path)}" title="Move this backup to the Trash">Delete…</button></td></tr>`).join("");
+        <button class="btn small" data-action="reveal" data-path="${esc(b.path)}">Show in ${FILES}</button>
+        <button class="btn small danger" data-action="delete-backup-ask" data-path="${esc(b.path)}" title="Move this backup to the ${BIN}">Delete…</button></td></tr>`).join("");
   const finderNote = B.finder_access === "denied"
     ? `<div class="note">Finder's backups are hidden from PhoneHarbor by macOS. To include them, open System Settings › Privacy &amp; Security › Full Disk Access and turn on PhoneHarbor, then reopen the app.</div>` : "";
   const unplugged = (B.unplugged || []).map((u) => `<div class="note">${icon("drive", 22)} Backups on <b>${esc(u.name)}</b> are not shown because the drive is not connected.</div>`).join("");
   $("#blist").innerHTML = unplugged + finderNote + (rows
     ? `<table class="list"><tr><th>Device</th><th>Date</th><th class="num">Size</th><th>Type</th><th></th></tr>${rows}</table>`
-    : `<div class="card muted">No backups on this Mac yet.</div>`) +
+    : `<div class="card muted">No backups on this ${PC} yet.</div>`) +
     `<p class="muted small" style="margin-top:12px">New backups go to <button class="btn link small" data-action="reveal" data-path="${esc(B.phoneharbor_folder)}">${esc(B.phoneharbor_folder)}</button></p>`;
 }
 
@@ -258,7 +273,7 @@ async function renderPhotos() {
   if (blocked) { main.innerHTML = blocked; return; }
   const d = device();
   if (!state.photos || state.photosFor !== d.udid) {
-    main.innerHTML = pageHead("photos", "Photos", "Copy photos and videos from the iPhone to this Mac.") + (state.photosError ? errorBox(state.photosError, "reload-photos") : loading("Reading the camera roll…"));
+    main.innerHTML = pageHead("photos", "Photos", `Copy photos and videos from the iPhone to this ${PC}.`) + (state.photosError ? errorBox(state.photosError, "reload-photos") : loading("Reading the camera roll…"));
     if (state.photosError) return;
     try {
       const r = await api(`/api/devices/${encodeURIComponent(d.udid)}/photos`);
@@ -291,9 +306,9 @@ async function renderPhotos() {
       <div class="muted small">Save to<br><b style="color:var(--ink)">${esc(state.photoDest || "")}</b></div>
       <button class="btn small" data-action="choose-photo-dest">Change…</button>
       <span class="spacer"></span>
-      <button class="btn primary" data-action="export-photos" ${!n || exporting ? "disabled" : ""}>${exporting ? '<span class="spin"></span> Copying…' : n ? `Copy ${n} to Mac` : "Select items to copy"}</button>
+      <button class="btn primary" data-action="export-photos" ${!n || exporting ? "disabled" : ""}>${exporting ? '<span class="spin"></span> Copying…' : n ? `Copy ${n} to ${PC}` : "Select items to copy"}</button>
     </div>
-    ${state.photoFilter === "deleted" ? `<div class="note info">You deleted these on the iPhone. They wait in its <b>Recently Deleted</b> album until iOS removes them for good, 30 days after deletion. Until then you can still copy them to this Mac.</div>` : ""}
+    ${state.photoFilter === "deleted" ? `<div class="note info">You deleted these on the iPhone. They wait in its <b>Recently Deleted</b> album until iOS removes them for good, 30 days after deletion. Until then you can still copy them to this ${PC}.</div>` : ""}
     <div class="grid" id="grid">${vis.slice(0, state.shown).map(tile).join("")}</div>
     ${vis.length > state.shown ? `<p style="text-align:center"><button class="btn" data-action="more">Show more (${vis.length - state.shown} left)</button></p>` : ""}
     ${vis.length ? "" : `<div class="card muted">Nothing here.</div>`}`;
@@ -395,8 +410,8 @@ function autoOpenAfterBackup(j) {
 
 /* ---- chats: Messages and WhatsApp share one screen ---- */
 const CHAT_PAGES = {
-  messages: { title: "Messages", sub: "Read and export your SMS and iMessage chats from a backup on this Mac.", sources: [["messages", "Open"]] },
-  whatsapp: { title: "WhatsApp", sub: "Read and export WhatsApp chats, photos and voice notes from a backup on this Mac.", sources: [["whatsapp", "Open WhatsApp"], ["whatsapp_business", "Business"]] },
+  messages: { title: "Messages", sub: `Read and export your SMS and iMessage chats from a backup on this ${PC}.`, sources: [["messages", "Open"]] },
+  whatsapp: { title: "WhatsApp", sub: `Read and export WhatsApp chats, photos and voice notes from a backup on this ${PC}.`, sources: [["whatsapp", "Open WhatsApp"], ["whatsapp_business", "Business"]] },
 };
 const isChatPage = (p = state.page) => p in CHAT_PAGES;
 const chatSlot = (p = state.page) => state.chat[p];
@@ -405,7 +420,7 @@ const pageForSource = (src) => (src === "messages" ? "messages" : "whatsapp");
 async function renderChats(page) {
   const M = chatSlot(page); const P = CHAT_PAGES[page];
   if (!M.session) {
-    const waNote = page === "whatsapp" ? `<div class="note info">If WhatsApp's own “End-to-end encrypted backup” is switched on (WhatsApp › Settings › Chats › Chat Backup), WhatsApp leaves its chats out of Mac backups. Switch it off, wait a minute, then make a new backup.</div>` : "";
+    const waNote = page === "whatsapp" ? `<div class="note info">If WhatsApp's own “End-to-end encrypted backup” is switched on (WhatsApp › Settings › Chats › Chat Backup), WhatsApp leaves its chats out of ${PC} backups. Switch it off, wait a minute, then make a new backup.</div>` : "";
     main.innerHTML = `${pageHead(page, P.title, esc(P.sub))}${waNote}<div id="mlist">${loading("Looking for backups…")}</div>`;
     try { state.backups = await api("/api/backups"); } catch (e) { $("#mlist").innerHTML = errorBox(e.message, "go-" + page); return; }
     if (state.page !== page || M.session) return;
@@ -466,8 +481,8 @@ async function renderData() {
   const D = state.data;
   if (!D.session) {
     main.innerHTML = state.page === "contacts"
-      ? `${pageHead("contacts", "Contacts", "See, search and download your contacts, or add them to the Mac's Contacts app.")}<div id="dlist">${loading("Looking for backups…")}</div>`
-      : `${pageHead("data", "Your data", "Contacts, calls, notes, voicemail, Voice Memos, calendar and Safari from a backup on this Mac, plus every file inside it.")}<div id="dlist">${loading("Looking for backups…")}</div>`;
+      ? `${pageHead("contacts", "Contacts", `See, search and download your contacts, or ${ON_MAC ? "add them to the Mac's Contacts app" : "open them in your contacts app"}.`)}<div id="dlist">${loading("Looking for backups…")}</div>`
+      : `${pageHead("data", "Your data", `Contacts, calls, notes, voicemail, Voice Memos, calendar and Safari from a backup on this ${PC}, plus every file inside it.`)}<div id="dlist">${loading("Looking for backups…")}</div>`;
     try { state.backups = await api("/api/backups"); } catch (e) { $("#dlist").innerHTML = errorBox(e.message, "go-data"); return; }
     if (!isDataPage() || D.session) return;
     const list = state.backups.backups.filter((b) => b.complete);
@@ -487,10 +502,10 @@ async function renderData() {
     ${pageHead("contacts", "Contacts", `${D.counts.contacts ?? ""} contacts from ${esc(D.device)} · backup from ${esc(fmtDate(D.backupDate))}`, '<button class="btn small" data-action="close-data">Close backup</button>')}
     <div class="card row export-all">${icon("export", 44)}
       <div><b>Keep or move your contacts</b><div class="muted small"><b>Download</b> saves a vCard (.vcf, opens in Contacts, Gmail, Outlook or on another phone) and an Excel-ready CSV.
-        <b>Add to Mac Contacts</b> opens them in the Contacts app, which asks before importing; with iCloud Contacts on, they then reach your other iPhone and iPad too.</div>
+        ${ON_MAC ? "<b>Add to Mac Contacts</b> opens them in the Contacts app, which asks before importing; with iCloud Contacts on, they then reach your other iPhone and iPad too." : "<b>Open in contacts app</b> hands them to the app Windows uses for contacts (usually Outlook), which asks before importing."}</div>
         <div class="muted small" style="margin-top:4px">Save to <b style="color:var(--ink)">${esc(D.dest || "")}</b> <button class="btn link small" data-action="choose-data-dest">Change…</button></div></div>
       <span class="spacer"></span>
-      <button class="btn" data-action="contacts-to-mac">Add to Mac Contacts</button>
+      <button class="btn" data-action="contacts-to-mac">${ON_MAC ? "Add to Mac Contacts" : "Open in contacts app"}</button>
       <button class="btn primary" data-action="contacts-export" ${exporting ? "disabled" : ""}>${exporting ? '<span class="spin"></span> Saving…' : "Download"}</button>
     </div>
     <div id="dtab">${loading("Loading…")}</div>` : `
@@ -522,7 +537,7 @@ async function renderData() {
       <span class="spacer"></span>${["voicemail", "voicememos"].includes(kind) ? '<audio id="player" controls style="height:32px"></audio>' : ""}
       <button class="btn small" data-action="export-data-kind" data-kind="${kind}" ${exporting || !D.items[kind].length ? "disabled" : ""}>Export ${esc(tabLabel(kind))}</button></div>`;
   let body = "";
-  if (!D.items[kind].length) body = `<div class="card muted">Not in this backup.${kind === "voicemail" ? " Visual voicemail is only kept when your carrier supports it." : kind === "health" ? " Health and Apple Watch data are only saved in <b>encrypted</b> backups: turn on “Encrypt local backup” for this iPhone in Finder, make a new backup, and open it here." : kind === "places" ? " Places come from photos that have a location." : ""}</div>`;
+  if (!D.items[kind].length) body = `<div class="card muted">Not in this backup.${kind === "voicemail" ? " Visual voicemail is only kept when your carrier supports it." : kind === "health" ? " Health and Apple Watch data are only saved in <b>encrypted</b> backups: turn on “Encrypt local backup” for this iPhone in " + APPLE_APP + ", make a new backup, and open it here." : kind === "places" ? " Places come from photos that have a location." : ""}</div>`;
   else if (kind === "notes") {
     body = items.map((n) => `<div class="card" style="margin-bottom:10px;cursor:pointer" data-note="${n.id}"><div class="row"><b>${esc(n.title)}</b>${n.locked ? ' <span class="badge">🔒 Locked</span>' : ""}<span class="spacer"></span><span class="muted small">${esc(n.folder)} · ${esc(fmtDate(n.modified))}</span></div>
       <div style="white-space:pre-wrap;margin-top:6px;${D.open.has(n.id) ? "" : "max-height:3.1em;overflow:hidden;color:var(--muted)"}">${esc(n.text)}</div></div>`).join("");
@@ -565,7 +580,7 @@ async function renderFiles() {
     : `<div class="row" style="margin-bottom:10px">${crumbs}</div>
        <table class="list"><tr><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr>${F.entries.filter((e) => !q || e.name.toLowerCase().includes(q)).map((e) => e.dir
         ? `<tr><td>📁 <button class="btn link" data-action="file-dir" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td></td><td></td><td></td></tr>`
-        : `<tr><td>📄 <button class="btn link" data-action="file-view" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td class="num">${fmtBytes(e.size)}</td><td>${esc(fmtDate(e.modified))}</td><td class="num"><button class="btn small" data-action="file-save" data-path="${esc(e.path)}">Save to Mac</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Empty folder.</td></tr>'}</table>`;
+        : `<tr><td>📄 <button class="btn link" data-action="file-view" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td class="num">${fmtBytes(e.size)}</td><td>${esc(fmtDate(e.modified))}</td><td class="num"><button class="btn small" data-action="file-save" data-path="${esc(e.path)}">Save to ${PC}</button></td></tr>`).join("") || '<tr><td colspan="4" class="muted">Empty folder.</td></tr>'}</table>`;
   $("#dtab").innerHTML = `<div class="toolbar"><input class="search" id="dq" placeholder="Filter" value="${esc(D.query)}"></div>` + html;
   const box = $("#dq");
   box.oninput = () => { D.query = box.value; const pos = box.selectionStart; renderFiles(); const nb = $("#dq"); if (nb) { nb.focus(); nb.setSelectionRange(pos, pos); } };
@@ -578,7 +593,7 @@ async function openData(path, password) {
       showModal(`<h2 style="margin-top:0">🔒 Encrypted backup</h2><p class="muted">${esc(e.message)}</p>
         <form id="pwform"><input type="password" id="pw" placeholder="Backup password" autocomplete="off">
         <div class="row"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Unlock</button></div></form>
-        <p class="muted small">The password is used only to unlock this backup on this Mac. It is not saved.</p>`);
+        <p class="muted small">The password is used only to unlock this backup on this ${PC}. It is not saved.</p>`);
       $("#pwform").onsubmit = (ev) => { ev.preventDefault(); const pw = $("#pw").value; hideModal(); if (pw) openData(path, pw); };
     } else showModal(`<h2 style="margin-top:0">Couldn't open the backup</h2><p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`);
   }
@@ -596,10 +611,10 @@ async function showLocationPicker() {
   if (!r.drives.some((x) => x.path === r.current.path)) r.drives.push({ ...r.current, usable: r.current.connected && !r.current.warning });  // a folder you picked yourself
   const ext = r.drives.filter((x) => x.external);
   showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("drive", 42)}<h2 style="margin:0">Where should backups go?</h2></div>
-    <p class="muted">Choose this Mac or an external SSD or hard drive. Backups already made stay where they are and keep showing in the list.</p>
+    <p class="muted">Choose this ${PC} or an external SSD or hard drive. Backups already made stay where they are and keep showing in the list.</p>
     <div class="drive-list">${r.drives.map((x) => `<button class="drive-opt${x.path === r.current.path ? " on" : ""}" data-action="set-location" data-path="${esc(x.external ? x.path : "")}" ${x.usable === false ? "disabled" : ""}>
       ${icon(x.external ? "drive" : "mac", 38)}<span><b>${esc(x.name)}${x.path === r.current.path ? " ✓" : ""}</b><span class="muted small">${x.free_gb != null ? `${x.free_gb} GB free` : ""}${x.filesystem ? ` · ${esc(x.filesystem)}` : ""}</span>${x.warning ? `<span class="warn small">${esc(x.warning)}</span>` : ""}</span></button>`).join("")}</div>
-    ${ext.length ? "" : `<div class="note info">No external drive found. Plug in an SSD or hard drive (APFS or exFAT), then <button class="btn link" data-action="choose-location">look again</button>.</div>`}
+    ${ext.length ? "" : `<div class="note info">No external drive found. Plug in an SSD or hard drive (${ON_MAC ? "APFS" : "NTFS"} or exFAT), then <button class="btn link" data-action="choose-location">look again</button>.</div>`}
     <div class="row" style="margin-top:14px"><button class="btn" data-action="pick-folder-location">Choose a folder…</button><span class="spacer"></span><button class="btn primary" data-close>Done</button></div>`);
 }
 async function startBackup(force) {
@@ -662,7 +677,7 @@ async function openViewer(domain, path) {
   try { v = await api(`/api/data/${D.session}/view?domain=${encodeURIComponent(domain)}&path=${encodeURIComponent(path)}`); }
   catch (e) { showModal(`<p>${esc(e.message)}</p><div class="row"><span class="spacer"></span><button class="btn primary" data-close>OK</button></div>`); return; }
   const head = `<div class="row" style="gap:10px;flex-wrap:nowrap">${icon("files", 34)}<div style="min-width:0"><b>${esc(v.name)}</b><div class="muted small" style="word-break:break-all">${esc(domain)} › ${esc(path)} · ${fmtBytes(v.size)}</div></div></div>`;
-  const foot = `<div class="row" style="margin-top:12px"><button class="btn" data-action="file-save" data-path="${esc(path)}">Save to Mac</button><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`;
+  const foot = `<div class="row" style="margin-top:12px"><button class="btn" data-action="file-save" data-path="${esc(path)}">Save to ${PC}</button><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`;
   let body = "";
   if (v.kind === "sqlite") {
     body = `<p class="muted small">Database with ${v.tables.length} tables. Choose one to look inside.</p><div class="tablist">${v.tables.map((t) => `<button class="btn small" data-action="view-table" data-domain="${esc(domain)}" data-path="${esc(path)}" data-table="${esc(t.name)}" data-offset="0">${esc(t.name)} <span class="muted">${t.rows ?? "?"}</span></button>`).join("")}</div><div id="tbl"></div>`;
@@ -692,7 +707,7 @@ async function showAppFiles(bid, name, path) {
     <div class="row small" style="margin:10px 0">${crumbs}</div>
     <table class="list">${r.entries.map((e) => e.dir
       ? `<tr><td>📁 <button class="btn link" data-action="app-files" data-bid="${esc(bid)}" data-name="${esc(name)}" data-path="${esc(e.path)}">${esc(e.name)}</button></td><td></td><td></td></tr>`
-      : `<tr><td>📄 ${esc(e.name)}</td><td class="num">${fmtBytes(e.size)}</td><td class="num"><button class="btn small" data-action="app-file-save" data-bid="${esc(bid)}" data-path="${esc(e.path)}">Save to Mac</button></td></tr>`).join("") || '<tr><td class="muted">Empty folder.</td></tr>'}</table>
+      : `<tr><td>📄 ${esc(e.name)}</td><td class="num">${fmtBytes(e.size)}</td><td class="num"><button class="btn small" data-action="app-file-save" data-bid="${esc(bid)}" data-path="${esc(e.path)}">Save to ${PC}</button></td></tr>`).join("") || '<tr><td class="muted">Empty folder.</td></tr>'}</table>
     <div class="row" style="margin-top:12px"><span class="spacer"></span><button class="btn primary" data-close>Done</button></div>`);
   $("#modal .card").classList.add("wide-modal");
 }
@@ -709,7 +724,7 @@ const XFER_MODES = [
 function deviceTile(d, role) {
   if (!d) return `<div class="dev-tile empty-tile">${deviceArt("", true, 46)}<div><b>${role}</b><div class="muted small">Connect a device</div></div></div>`;
   return `<div class="dev-tile">${deviceArt("", d.state !== "ready", 46, wallFor(d))}<div><div class="muted small">${role}</div><b>${esc(d.name)}</b><div class="muted small">${esc(d.model || "")} · iOS ${esc(d.ios || "?")}</div>
-    ${d.state !== "ready" ? '<span class="warn small">Not trusted yet: open Overview to trust this Mac</span>' : ""}</div></div>`;
+    ${d.state !== "ready" ? '<span class="warn small">Not trusted yet: open Overview to trust this ' + PC + '</span>' : ""}</div></div>`;
 }
 async function renderTransfer() {
   const X = state.xfer; const devs = state.devices;
@@ -727,8 +742,8 @@ async function renderTransfer() {
     checkHtml = `<div class="checklist">${X.check.checks.map((c) => `<div class="ck lvl-${c.level}"><span>${ico[c.level]}</span>${esc(c.text)}</div>`).join("")}</div>
       <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn primary" data-action="xfer-start" ${X.check.ok && !running ? "" : "disabled"}>${running ? '<span class="spin"></span> Moving…' : "Start transfer"}</button></div>`;
   }
-  main.innerHTML = pageHead("transfer", "Transfer", "Move WhatsApp or everything from one iPhone or iPad to another, with both connected to this Mac.") +
-    (devs.length < 2 ? `<div class="card loc" style="margin-bottom:14px">${deviceArt("", true, 40)}${deviceArt("", true, 40)}<div><b>Connect both devices</b><div class="muted small">Plug the sending and the receiving iPhone (or iPad) into this Mac, unlock both and tap Trust on each. ${devs.length} connected now.</div></div></div>` : "") +
+  main.innerHTML = pageHead("transfer", "Transfer", `Move WhatsApp or everything from one iPhone or iPad to another, with both connected to this ${PC}.`) +
+    (devs.length < 2 ? `<div class="card loc" style="margin-bottom:14px">${deviceArt("", true, 40)}${deviceArt("", true, 40)}<div><b>Connect both devices</b><div class="muted small">Plug the sending and the receiving iPhone (or iPad) into this ${PC}, unlock both and tap Trust on each. ${devs.length} connected now.</div></div></div>` : "") +
     `<div class="mode-list">${modes}</div>
     <div class="xfer-row">${deviceTile(from, "From")}${pick("from", X.from)}<button class="btn swap" data-action="xfer-swap" title="Swap" ${devs.length < 2 ? "disabled" : ""}>⇄</button>${deviceTile(to, "To")}${pick("to", X.to)}</div>
     <div class="card" style="margin-top:14px"><div class="row"><b>Before anything is changed</b><span class="spacer"></span>
@@ -827,7 +842,7 @@ async function renderMedia() {
   const tab = M.tab; const key = tab === "music" ? "music" : "books";
   const tabs = `<div class="tabs">${[["music", "Music"], ["books", "Books"]].map(([k, l]) => `<button data-action="media-tab" data-tab="${k}" class="${tab === k ? "on" : ""}">${icon(k === "music" ? "media" : "notes", 18)}${l}${M[k] ? ` <span class="muted">${M[k].length}</span>` : ""}</button>`).join("")}</div>`;
   if (!M[key]) {
-    main.innerHTML = pageHead("media", "Music & Books", "Copy songs and books from the iPhone to this Mac.") + tabs + (M.error ? errorBox(M.error, "media-reload") : loading("Reading the library…"));
+    main.innerHTML = pageHead("media", "Music & Books", `Copy songs and books from the iPhone to this ${PC}.`) + tabs + (M.error ? errorBox(M.error, "media-reload") : loading("Reading the library…"));
     if (M.error) return;
     try { M[key] = (await api(`/api/devices/${encodeURIComponent(d.udid)}/${key}`)).items; } catch (e) { M.error = e.message; }
     if (state.page === "media") renderMedia();
@@ -838,9 +853,9 @@ async function renderMedia() {
   const rows = tab === "music"
     ? items.map((i) => `<tr><td style="width:30px"><input type="checkbox" data-msel="${esc(i.id)}" ${M.sel.has(i.id) ? "checked" : ""}></td><td><b>${esc(i.title)}</b><div class="muted small">${esc(i.artist)}</div></td><td>${esc(i.album)}</td><td class="num">${fmtBytes(i.size)}</td></tr>`).join("")
     : items.map((i) => `<tr><td style="width:30px"><input type="checkbox" data-msel="${esc(i.id)}" ${M.sel.has(i.id) ? "checked" : ""}></td><td><b>${esc(i.title)}</b><div class="muted small">${esc(i.author)}</div></td><td><span class="badge">${esc(i.kind.toUpperCase())}</span></td></tr>`).join("");
-  main.innerHTML = pageHead("media", "Music & Books", "Copy songs and books from the iPhone to this Mac.") + tabs +
+  main.innerHTML = pageHead("media", "Music & Books", `Copy songs and books from the iPhone to this ${PC}.`) + tabs +
     `<div class="toolbar"><button class="btn small" data-action="media-all">Select all</button><span class="spacer"></span>
-      <button class="btn primary" data-action="media-copy" ${n && !running ? "" : "disabled"}>${running ? '<span class="spin"></span> Copying…' : n ? `Copy ${n} to Mac` : "Select items to copy"}</button></div>` +
+      <button class="btn primary" data-action="media-copy" ${n && !running ? "" : "disabled"}>${running ? '<span class="spin"></span> Copying…' : n ? `Copy ${n} to ${PC}` : "Select items to copy"}</button></div>` +
     (items.length ? `<table class="list"><tr><th></th><th>${tab === "music" ? "Song" : "Book"}</th><th>${tab === "music" ? "Album" : "Type"}</th>${tab === "music" ? '<th class="num">Size</th>' : ""}</tr>${rows}</table>`
       : `<div class="card muted">No ${tab === "music" ? "songs" : "books"} stored on this iPhone.${tab === "music" ? " Songs from Apple Music downloads are protected and only play in the Music app." : ""}</div>`) +
     (tab === "music" ? '<p class="muted small" style="margin-top:10px">Songs you bought or added yourself play anywhere. Apple Music downloads are copy-protected by Apple.</p>' : "");
@@ -922,7 +937,7 @@ function renderJobs() {
     const bar = j.status === "running" ? `<div class="bar"><i style="width:${pct == null ? 100 : pct}%;${pct == null ? "opacity:.35" : ""}"></i></div>` : "";
     const acts = j.status === "running"
       ? (j.kind === "pair" ? "" : `<button class="btn small" data-job-cancel="${j.id}">Stop</button>`)
-      : `${j.result && j.result.folder ? `<button class="btn small primary" data-action="reveal" data-path="${esc(j.result.folder)}">Show in Finder</button>` : ""}<button class="btn small" data-job-dismiss="${j.id}">Dismiss</button>`;
+      : `${j.result && j.result.folder ? `<button class="btn small primary" data-action="reveal" data-path="${esc(j.result.folder)}">Show in ${FILES}</button>` : ""}<button class="btn small" data-job-dismiss="${j.id}">Dismiss</button>`;
     const jic = { backup: "backups", photos: "photos", messages: "messages", "export-data": "export", pair: "trust", open: "lock", "open-data": "data", file: "files", transfer: "transfer", convert: "convert", media: "media" }[j.kind] || "overview";
     return `<div class="job ${esc(j.status)}"><div class="row">${icon(jic, 28)}<span class="jt">${esc(j.title)}</span><span class="spacer"></span>${pct != null && j.status === "running" ? `<span class="muted small">${pct}%</span>` : ""}</div>
       <div class="jd">${esc(detail)}</div>${bar}<div class="row" style="margin-top:8px">${acts}</div></div>`;
@@ -965,7 +980,7 @@ async function openBackup(path, source, password) {
       showModal(`<h2 style="margin-top:0">🔒 Encrypted backup</h2><p class="muted">${esc(e.message)}</p>
         <form id="pwform"><input type="password" id="pw" placeholder="Backup password" autocomplete="off">
         <div class="row"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Unlock</button></div></form>
-        <p class="muted small">The password is used only to unlock this backup on this Mac. It is not saved.</p>`);
+        <p class="muted small">The password is used only to unlock this backup on this ${PC}. It is not saved.</p>`);
       $("#pwform").onsubmit = (ev) => { ev.preventDefault(); const pw = $("#pw").value; hideModal(); if (pw) openBackup(path, source, pw); };
     } else alert(e.message);
   }
@@ -1014,7 +1029,7 @@ document.addEventListener("click", async (e) => {
       let check = null; try { check = await api(`/api/devices/${encodeURIComponent(d.udid)}/backup-check`); } catch (_) { /* decide in the dialog */ }
       const fits = !check || check.ok;
       showModal(`<h2 style="margin-top:0">Read the iPhone's data</h2>
-        <p class="muted">iOS hands out messages, chats, contacts and notes only inside a backup. The iPhone sends everything either way, so both choices take about as long; they differ in what stays on this Mac.</p>
+        <p class="muted">iOS hands out messages, chats, contacts and notes only inside a backup. The iPhone sends everything either way, so both choices take about as long; they differ in what stays on this ${PC}.</p>
         <label class="choice"><input type="radio" name="rmode" value="data" ${fits ? "" : "checked"}><div><b>Data only</b> <span class="badge">Small</span>
           <div class="muted small">Messages, WhatsApp, contacts, calls, notes, calendar, Safari and other apps' data, plus a few photos: about 1–3 GB. It can't restore a phone.</div></div></label>
         <label class="choice"><input type="radio" name="rmode" value="full" ${fits ? "checked" : ""}><div><b>Full backup</b>
@@ -1034,21 +1049,24 @@ document.addEventListener("click", async (e) => {
       if (!b) return;
       showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("warning", 42)}<h2 style="margin:0">Delete this backup?</h2></div>
         <p><b>${esc(b.name)}</b> · ${esc(fmtDate(b.date))}${b.size_gb != null ? ` · ${esc(b.size_gb)} GB` : ""}${b.sample ? " · data only" : ""}</p>
-        <ul class="small"><li>It moves to the <b>Trash</b>, so you can put it back until you empty the Trash.</li>
-        <li>The space comes back when you empty the Trash.</li>
+        <ul class="small"><li>It moves to the <b>${BIN}</b>, so you can put it back until you empty the ${BIN}.</li>
+        <li>The space comes back when you empty the ${BIN}.</li>
         ${b.complete && !b.sample ? "<li>Without it, this iPhone can't be restored from this backup. Nothing on the iPhone itself changes.</li>" : "<li>Nothing on the iPhone changes.</li>"}
-        ${b.source === "finder" ? "<li>Finder will no longer list it either.</li>" : ""}</ul>
+        ${b.source === "finder" ? `<li>${APPLE_APP} will no longer list it either.</li>` : ""}</ul>
         <div class="row" style="margin-top:16px"><span class="spacer"></span><button class="btn" data-close>Cancel</button>
-        <button class="btn primary danger" data-action="delete-backup" data-path="${esc(b.path)}">Move to Trash</button></div>`);
+        <button class="btn primary danger" data-action="delete-backup" data-path="${esc(b.path)}">Move to ${BIN}</button></div>`);
     }
     else if (act === "delete-backup") {
       const r = await post("/api/backups/delete", { path: btn.dataset.path });
-      hideModal(); toast(`Moved the backup of ${r.name || "the iPhone"} to the Trash. Empty the Trash to get the space back.`);
+      const gone = new Set(r.closed || []);  // views of the deleted backup were closed
+      if (gone.has(state.data.session)) state.data = newDataSlot();
+      for (const k of Object.keys(state.chat)) if (gone.has(state.chat[k].session)) state.chat[k] = newChatSlot();
+      hideModal(); toast(`Moved the backup of ${r.name || "the iPhone"} to the ${BIN}. Empty the ${BIN} to get the space back.`);
       renderBackups();
     }
     else if (act === "sample-ask") {
       showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("backups", 42)}<h2 style="margin:0">Data-only backup</h2></div>
-        <p>Keeps <b>Messages, WhatsApp, contacts, calls, notes, calendar, Safari</b> and other apps' data, plus a few photos and attachments: about 1–3 GB on this Mac.</p>
+        <p>Keeps <b>Messages, WhatsApp, contacts, calls, notes, calendar, Safari</b> and other apps' data, plus a few photos and attachments: about 1–3 GB on this ${PC}.</p>
         <ul class="small"><li>The iPhone still sends everything and PhoneHarbor keeps only the data, so it takes as long as a full backup: <b>hours</b> for a full phone. Keep it connected.</li>
         <li>Nothing on the iPhone is changed.</li>
         <li>It is for reading and exporting only. It <b>cannot restore</b> a phone, so keep making real backups when you can.</li></ul>
@@ -1087,7 +1105,8 @@ document.addEventListener("click", async (e) => {
     else if (act === "conv-go") { const C = state.conv; watchJob(await post("/api/convert", { paths: C.paths, next_to_originals: C.nextTo, dest: C.dest, photo_format: C.photo, video_preset: C.video })); renderConvert(); }
     else if (act === "open-data") { if (!isDataPage()) go("data"); openData(btn.dataset.path); }
     else if (act === "contacts-export") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: ["contacts"], dest: state.data.dest, include_chats: false, make_pdf: false })); }
-    else if (act === "contacts-to-mac") { const r = await post(`/api/data/${state.data.session}/contacts-to-mac`); toast(`Opened ${r.count} contacts in the Contacts app. Confirm the import there.`); }
+    else if (act === "get-apple-devices") { await post("/api/open-apple-devices"); toast("Opened Apple Devices in the Microsoft Store. Install it, then plug in the iPhone."); }
+    else if (act === "contacts-to-mac") { const r = await post(`/api/data/${state.data.session}/contacts-to-mac`); toast(`Opened ${r.count} contacts in ${ON_MAC ? "the Contacts app" : "your contacts app"}. Confirm the import there.`); }
     else if (act === "close-data") { await post(`/api/data/${state.data.session}/close`); state.data = newDataSlot(); renderData(); }
     else if (act === "choose-data-dest") { const r = await post("/api/choose-folder"); if (r.path) { state.data.dest = r.path; renderData(); } }
     else if (act === "export-data-all") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: [], dest: state.data.dest, include_chats: state.data.includeChats, make_pdf: state.data.makePdf })); renderData(); }
@@ -1150,7 +1169,7 @@ function toggleTile(t, shift) {
   }
   const n = state.selected.size; const b = $('[data-action="export-photos"]');
   const exporting = [...state.jobs.values()].some((j) => j.kind === "photos" && j.status === "running");
-  if (b && !exporting) { b.disabled = !n; b.textContent = n ? `Copy ${n} to Mac` : "Select items to copy"; }
+  if (b && !exporting) { b.disabled = !n; b.textContent = n ? `Copy ${n} to ${PC}` : "Select items to copy"; }
 }
 async function openChat(id) {
   const M = chatSlot(); M.chatId = id; M.preview = null; render();
