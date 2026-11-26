@@ -4,7 +4,6 @@ import hashlib
 import os
 import plistlib
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -77,8 +76,15 @@ def test_merge_refuses_encrypted_and_missing(env):
         transfer.merge_app_data(src, dst, "net.whatsapp.WhatsApp")
 
 
-def test_preflight(env):
+def _roomy_disk(transfer, monkeypatch):
+    """The sample phones store ~110 GB; act as if this computer had room, whatever its real free space."""
+    real = transfer.backups.describe_location
+    monkeypatch.setattr(transfer.backups, "describe_location", lambda root: {**real(root), "free_gb": 1000.0})
+
+
+def test_preflight(env, monkeypatch):
     _, transfer, demo, _, _ = env
+    _roomy_disk(transfer, monkeypatch)
     d = demo.DemoDevices()
     d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
     ok = asyncio.run(transfer.preflight(d, demo.DEMO_UDID, demo.DEMO_UDID_2, "whatsapp"))
@@ -98,8 +104,9 @@ def test_preflight(env):
         demo.DEMO_PHONES[demo.DEMO_UDID_2]["product_type"] = "iPhone17,3"
 
 
-def test_demo_transfer_runs_real_merge(env):
+def test_demo_transfer_runs_real_merge(env, monkeypatch):
     paths, transfer, demo, messages, _ = env
+    _roomy_disk(transfer, monkeypatch)
     d = demo.DemoDevices()
     d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
 
@@ -123,7 +130,9 @@ def test_converter_photos(env):
     from phoneharbor.demo import _jpeg
 
     (src / "a.jpg").write_bytes(_jpeg((200, 80, 40), "x"))
-    subprocess.run(["/usr/bin/sips", "-s", "format", "heic", str(src / "a.jpg"), "--out", str(src / "IMG_1.HEIC")], capture_output=True, check=True)
+    from phoneharbor import system
+
+    system.make_heic(src / "a.jpg", src / "IMG_1.HEIC")
     info = converter.describe([str(src)])
     assert info["photos"] == 2 and info["videos"] == 0
 

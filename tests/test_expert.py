@@ -78,7 +78,7 @@ def test_demo_app_files(env):
     inner = asyncio.run(d.app_files(demo.DEMO_UDID, "com.example.docs", "/Documents/Contracts"))
     assert inner[0]["name"] == "Lease 2026.pdf"
     saved = asyncio.run(d.save_app_file(demo.DEMO_UDID, "com.example.docs", "/Documents/Trip notes.txt", HOME / "appfiles"))
-    assert "GYD" in saved.read_text()
+    assert "GYD" in saved.read_text(encoding="utf-8")
     from phoneharbor.errors import UserFacingError
 
     with pytest.raises(UserFacingError):
@@ -115,7 +115,9 @@ def test_read_other_chat_apps(env):
     first = next(c for c in wechat if c["count"] == 2)
     msgs = expert.app_messages(s, "WeChat", first["key"])
     assert [m["from_me"] for m in msgs] == [False, True]  # WeChat: Des 0 = sent by me
-    assert msgs[0]["time"].startswith("2026-11-23")  # Unix seconds understood
+    from datetime import datetime, timezone  # compare in UTC: the sample message is near midnight in some time zones
+
+    assert str(datetime.fromisoformat(msgs[0]["time"]).astimezone(timezone.utc).date()) == "2026-11-23"  # Unix seconds understood
     out = expert.export_app_chats(type("J", (), {"update": lambda *a, **k: None})(), s, "Viber", HOME / "viber-out")
     assert out["chats"] == 2 and out["messages"] == 4
     assert (Path(out["folder"]) / "index.html").exists()

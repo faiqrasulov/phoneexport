@@ -79,9 +79,9 @@ def test_whatsapp_export(env):
     assert r["chats"] == 2 and r["messages"] == 11
     assert r["missing_attachments"] == 1  # the voice note is not in the backup
     aysel = next(p for p in folder.iterdir() if p.name.startswith("Aysel"))
-    page = (aysel / "chat.html").read_text()
+    page = (aysel / "chat.html").read_text(encoding="utf-8")
     assert "<img" in page and "pistachio" in page and "not in this backup" in page
-    assert (folder / "index.html").read_text().count("<tr>") == 3  # header + 2 chats
+    assert (folder / "index.html").read_text(encoding="utf-8").count("<tr>") == 3  # header + 2 chats
 
 
 def test_business_missing_explains(env):

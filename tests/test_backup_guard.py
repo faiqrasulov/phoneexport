@@ -96,7 +96,10 @@ def test_earlier_backup_is_kept_when_stopped(backups, monkeypatch):
 
 
 def test_space_check_keeps_room_for_macos(backups, monkeypatch):
-    monkeypatch.setattr(backups, "describe_location", lambda root: {"name": "This Mac", "external": False, "connected": True, "free_gb": 127.0, "warning": None})
+    from phoneharbor import system
+
+    monkeypatch.setattr(backups, "describe_location", lambda root: {"name": system.COMPUTER, "external": False, "connected": True, "free_gb": 127.0, "warning": None})
     assert backups.space_check(backups.paths.BACKUPS, "UDID-X", 105.0)["ok"]  # 106 needed + 15 kept free ≤ 127
     tight = backups.space_check(backups.paths.BACKUPS, "UDID-X", 115.0)
-    assert not tight["ok"] and "must stay free for macOS" in tight["message"]
+    os_name = "Windows" if system.IS_WINDOWS else "macOS"
+    assert not tight["ok"] and f"must stay free for {os_name}" in tight["message"]

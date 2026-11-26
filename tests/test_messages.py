@@ -103,10 +103,10 @@ def test_export_writes_html_csv_and_attachments(env):
     folder = Path(result["folder"])
     assert result["chats"] == 4 and result["messages"] == 12
     assert result["missing_attachments"] == 1  # the HEIC that is not in the backup
-    index = (folder / "index.html").read_text()
+    index = (folder / "index.html").read_text(encoding="utf-8")
     assert "Weekend plans" in index and "Aysel Mammadova" in index
     aysel = next(p for p in folder.iterdir() if p.name.startswith("Aysel"))
-    html = (aysel / "chat.html").read_text()
+    html = (aysel / "chat.html").read_text(encoding="utf-8")
     assert "Just yourself 🙂" in html and "<img" in html and "👍" not in html
     jpgs = list((aysel / "attachments").glob("*.JPG"))
     assert jpgs and jpgs[0].stat().st_size > 1000
@@ -114,7 +114,7 @@ def test_export_writes_html_csv_and_attachments(env):
         rows = list(csv.reader(fh))
     assert rows[0] == ["time", "sender", "text", "attachments"] and len(rows) == 6
     weekend = next(p for p in folder.iterdir() if p.name.startswith("Weekend"))
-    assert "not in this backup" in (weekend / "chat.html").read_text()
+    assert "not in this backup" in (weekend / "chat.html").read_text(encoding="utf-8")
     # decrypted/extracted working copies are removed when the backup is closed
     assert not any(paths.WORK.iterdir())
 

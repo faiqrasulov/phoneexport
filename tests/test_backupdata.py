@@ -121,18 +121,18 @@ def test_export_everything(s):
     r = s.export(FakeJob(), [], HOME / "archive", include_chats=True)
     out = Path(r["folder"])
     assert out.name.startswith("iPhone archive - Demo iPhone")
-    index = (out / "index.html").read_text()
+    index = (out / "index.html").read_text(encoding="utf-8")
     for section in ("Contacts", "Call history", "Notes", "Voicemail", "Voice Memos", "Calendar", "Reminders", "Safari history",
                     "Safari bookmarks", "Messages", "WhatsApp"):
         assert section in index, section
     assert "WhatsApp Business" in index or r["counts"].get("whatsapp_business") is None  # not in the sample: just skipped
-    vcf = (out / "Contacts" / "contacts.vcf").read_text()
+    vcf = (out / "Contacts" / "contacts.vcf").read_text(encoding="utf-8")
     assert vcf.count("BEGIN:VCARD") == 4 and "ADR;TYPE=WORK:;;28 Nizami Street;Baku;;AZ1000;Azerbaijan" in vcf
-    ics = (out / "Calendar" / "calendar.ics").read_text()
+    ics = (out / "Calendar" / "calendar.ics").read_text(encoding="utf-8")
     assert ics.count("BEGIN:VEVENT") == 3 and "RRULE:FREQ=YEARLY" in ics and "DTSTART;VALUE=DATE:20270512" in ics
-    assert "<!DOCTYPE NETSCAPE-Bookmark-file-1>" in (out / "Safari bookmarks" / "bookmarks.html").read_text()
+    assert "<!DOCTYPE NETSCAPE-Bookmark-file-1>" in (out / "Safari bookmarks" / "bookmarks.html").read_text(encoding="utf-8")
     assert len(list((out / "Voice Memos" / "audio").iterdir())) == 2
-    assert (out / "Notes" / "notes.html").read_text().count("class=note") == 3
+    assert (out / "Notes" / "notes.html").read_text(encoding="utf-8").count("class=note") == 3
     assert (out / "Messages").is_dir() and (out / "WhatsApp").is_dir()
     assert r["counts"]["messages"] == 12
 
@@ -158,7 +158,7 @@ def test_places_and_health(s):
 def test_export_places_files(s):
     r = s.export(FakeJob(), ["places"], HOME / "places-out")
     folder = Path(r["folder"]) / "Places"
-    kml = (folder / "places.kml").read_text()
+    kml = (folder / "places.kml").read_text(encoding="utf-8")
     assert kml.count("<Placemark>") == 2 and "49.84326,40.37767,0" in kml  # KML is lon,lat
-    gpx = (folder / "places.gpx").read_text()
+    gpx = (folder / "places.gpx").read_text(encoding="utf-8")
     assert gpx.count("<wpt ") == 2 and 'lat="41.00823"' in gpx

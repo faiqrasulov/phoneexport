@@ -28,8 +28,10 @@ def mods():
 def test_default_is_this_mac(mods):
     paths, settings, backups, _ = mods
     assert settings.backup_root() == paths.BACKUPS
+    from phoneharbor import system
+
     d = backups.describe_location(paths.BACKUPS)
-    assert d["name"] == "This Mac" and d["connected"] and d["free_gb"] > 0
+    assert d["name"] == system.COMPUTER and d["connected"] and d["free_gb"] > 0
 
 
 def test_chosen_folder_is_remembered_and_listed(mods):
@@ -63,13 +65,35 @@ def test_space_check(mods):
 
 def test_unplugged_drive(mods):
     paths, settings, backups, _ = mods
-    gone = Path("/Volumes/PhoneHarborTestDriveThatIsNotThere") / backups.FOLDER_ON_DRIVE
+    if os.name == "nt":  # a drive letter nothing is plugged into
+        letter = next(c for c in "ZYXWVUTSRQPONMLKJIHGFED" if not Path(f"{c}:\\").exists())
+        gone = Path(f"{letter}:\\") / backups.FOLDER_ON_DRIVE
+    else:
+        gone = Path("/Volumes/PhoneHarborTestDriveThatIsNotThere") / backups.FOLDER_ON_DRIVE
     d = backups.describe_location(gone)
     assert not d["connected"] and "not connected" in d["warning"]
     from phoneharbor.errors import UserFacingError
 
     with pytest.raises(UserFacingError):
         backups.check_location(gone)
+
+
+def test_delete_closes_open_views_first(mods):
+    """Windows cannot move a folder whose files are open, so views of a backup close before it is deleted."""
+    paths, _, backups, demo = mods
+    from phoneharbor.backupdata import DataSession
+    from phoneharbor.messages import Sessions
+
+    folder = demo.make_sample_backup(paths.BACKUPS)
+    other = demo.make_sample_backup(paths.BACKUPS / "elsewhere")
+    sessions = Sessions()
+    s, keep = DataSession(folder), DataSession(other)
+    sessions.add(s)
+    sessions.add(keep)
+    assert sessions.close_for(folder) == [s.id]
+    assert sessions.get(keep.id) is keep  # a different backup stays open
+    folder.rename(folder.with_name("moved"))  # nothing holds its files any more (fails on Windows if something does)
+    sessions.close_all()
 
 
 def test_fat32_is_refused(mods):
