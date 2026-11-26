@@ -74,23 +74,30 @@ async function refreshDevices() {
     const data = await api("/api/devices");
     state.deviceError = null;
     if (state.needsApple !== !!data.needs_apple_devices) { state.needsApple = !!data.needs_apple_devices; render(); }
-    const sig = (list) => JSON.stringify(list.map((d) => [d.udid, d.state, d.connection]));
-    const before = sig(state.devices), prevUdid = state.udid, prev = device();
+    const pageSig = (list) => JSON.stringify(list.map((d) => [d.udid, d.state]));
+    const sideSig = (list) => JSON.stringify(list.map((d) => [d.udid, d.state, d.connection, d.name, d.message]));
+    const beforePage = pageSig(state.devices), beforeSide = sideSig(state.devices), prevUdid = state.udid, prev = device();
     state.devices = data.devices;
     if (prevUdid && !state.devices.some((d) => d.udid === prevUdid) && prev && prev.state === "ready") {
       state.lost = { udid: prevUdid, name: prev.name, at: Date.now() };  // e.g. a Wi-Fi drop: say so, keep its pages
     }
-    if (state.lost && state.devices.some((d) => d.udid === state.lost.udid)) {
-      state.udid = state.lost.udid; state.lost = null;  // it came back: same phone, same photos and selection
+    const cameBack = !!(state.lost && state.devices.some((d) => d.udid === state.lost.udid));
+    if (cameBack) {
+      // the same phone again: keep its photos and selection, unless the user has picked another device meanwhile
+      if (!state.udid || state.udid === state.lost.udid || !state.devices.some((d) => d.udid === state.udid)) state.udid = state.lost.udid;
+      state.lost = null;
     }
+    let expired = false;
+    if (state.lost && Date.now() - state.lost.at > 60000) { state.lost = null; expired = true; }  // stop "Reconnecting…"
     if (!state.devices.some((d) => d.udid === state.udid)) {
       state.udid = (state.devices.find((d) => d.state === "ready") || state.devices[0] || {}).udid || null;
     }
-    if (before !== sig(state.devices)) {
+    const pageChanged = beforePage !== pageSig(state.devices);
+    if (pageChanged || expired) {
       state.info = null;
-      if (state.udid !== prevUdid && !(state.lost && state.lost.udid === prevUdid)) { state.photos = null; state.apps = null; }
+      if (state.udid !== prevUdid && !cameBack && !(state.lost && state.lost.udid === prevUdid)) { state.photos = null; state.apps = null; }
       renderSide(); render();
-    }  // nothing changed: leave the sidebar alone (rebuilding it closed an open device menu)
+    } else if (beforeSide !== sideSig(state.devices)) renderSide();  // cable ↔ Wi-Fi or a new name: the sidebar only
   } catch (e) {
     state.deviceError = e.message; state.devices = [];
     renderSide(); if (state.page !== "backups" && state.page !== "messages") render();
@@ -123,6 +130,7 @@ function devicesButton() {
 }
 function switchDevice(udid) {
   if (!udid || udid === state.udid) return;
+  state.lost = null;  // the user chose: don't jump back to a phone that drops in again later
   state.udid = udid; state.info = state.photos = state.apps = null; state.storage = null;
   renderSide(); render();
 }
@@ -504,12 +512,14 @@ function autoOpenAfterBackup(j) {
    and its password asked once and kept in this window's memory until PhoneHarbor closes. */
 const KIND_OF = { messages: "messages", whatsapp: "whatsapp", contacts: "data", data: "data" };
 function srcFrom(b) { return { path: b.path, name: b.name, model: b.model, date: b.date, encrypted: b.encrypted, sample: b.sample }; }
+const waWanted = () => { const W = chatSlot("whatsapp"); return W.wantSource || W.source || "whatsapp"; };
 function pickSource(list) {
   if (state.source && list.some((b) => b.path === state.source.path)) return state.source;
   const d = device();
   const mine = d ? list.filter((b) => b.udid === d.udid) : [];
   const b = (mine.length ? mine : list)[0];  // the server lists the newest first
   state.source = b ? srcFrom(b) : null;
+  state.sourceError = {}; state.opening = {};  // a different backup: earlier errors don't apply to it
   return state.source;
 }
 function sourceBar(page) {
@@ -518,7 +528,7 @@ function sourceBar(page) {
   return `<div class="card source-bar">${icon("backups", 30)}<div><b>${esc(S.name || "iPhone")}</b>${S.encrypted ? ` ${icon("lock", 14)}` : ""}
       <div class="muted small">Backup from ${esc(fmtDate(S.date))} · ${esc(ago(S.date))}${S.sample ? " · data only" : ""}</div></div>
     <span class="spacer"></span>
-    ${page === "whatsapp" ? `<button class="btn link small" data-action="wa-switch">${chatSlot("whatsapp").source === "whatsapp_business" ? "Show WhatsApp" : "Show WhatsApp Business"}</button>` : ""}
+    ${page === "whatsapp" ? `<button class="btn link small" data-action="wa-switch">${waWanted() === "whatsapp_business" ? "Show WhatsApp" : "Show WhatsApp Business"}</button>` : ""}
     <button class="btn small" data-action="source-change">Change backup</button>
     ${d && d.state === "ready" ? `<button class="btn small" data-action="read-from-phone" data-page="${page}">Make a newer backup</button>` : ""}</div>`;
 }
@@ -539,7 +549,7 @@ function openSourceFor(page) {
   if (!S || state.opening[kind] || state.sourceError[kind]) return;
   state.opening[kind] = true;
   if (kind === "data") openData(S.path, S.password);
-  else openBackup(S.path, kind === "whatsapp" ? (chatSlot("whatsapp").wantSource || "whatsapp") : "messages", S.password);
+  else openBackup(S.path, kind === "whatsapp" ? waWanted() : "messages", S.password);
 }
 function askSourcePassword(kind, message) {
   showModal(`<h2 style="margin-top:0">${icon("lock", 26)} Encrypted backup</h2><p class="muted">${esc(message || "Type the password set for encrypted backups of this iPhone (not its passcode).")}</p>
@@ -562,6 +572,8 @@ function useSource(src, page) {
   for (const k of ["messages", "whatsapp"]) Object.assign(chatSlot(k), { session: null, chats: [], chatId: null, preview: null, checked: new Set() });
   const keep = { tab: state.data.tab, dest: state.data.dest };
   state.data = Object.assign(newDataSlot(), keep);
+  if (state.source && src.path === state.source.path && state.source.password) src.password = state.source.password;  // same backup: keep its password
+  chatSlot("whatsapp").wantSource = null;
   state.source = src; state.sourceError = {}; state.opening = {};
   if (page) go(page); else render();
 }
@@ -700,7 +712,7 @@ async function renderData() {
     return;
   }
   const q = D.query.toLowerCase();
-  const words = (it) => Object.values(it).map((v) => (v && typeof v === "object" ? JSON.stringify(v) : String(v ?? ""))).join(" ").toLowerCase();
+  const words = (it) => Object.values(it).map((v) => (typeof v === "string" ? v : Array.isArray(v) ? JSON.stringify(v) : "")).join(" ").toLowerCase();
   const items = D.items[kind].filter((it) => !q || words(it).includes(q));  // values only: "name" no longer matches every row
   const more = D.totals[kind] > D.items[kind].length ? `<p class="muted small">Showing the first ${D.items[kind].length} of ${D.totals[kind]}. The export includes all of them.</p>` : "";
   const tools = `<div class="toolbar"><input class="search" id="dq" placeholder="Search ${esc(tabLabel(kind).toLowerCase())}" value="${esc(D.query)}">
@@ -757,10 +769,12 @@ async function renderFiles() {
 }
 async function openData(path, password) {
   try {
-    watchJob(await post("/api/data/open", password == null ? { path } : { path, password }));
+    const job = await post("/api/data/open", password == null ? { path } : { path, password });
+    state.openJobs = state.openJobs || {}; state.openJobs[job.id] = { kind: "data", path, password };
+    watchJob(job);
   } catch (e) {
-    if (e.data && e.data.needs_password) { sourceFailed("data", e.message, true); askSourcePassword("data", e.message); }
-    else sourceFailed("data", e.message);
+    if (e.data && e.data.needs_password) { sourceFailed("data", e.message, true, password); askSourcePassword("data", e.message); }
+    else sourceFailed("data", e.message, false, password);
   }
 }
 
@@ -1025,7 +1039,7 @@ async function renderMedia() {
     : items.map((i) => `<tr><td style="width:30px"><input type="checkbox" data-msel="${esc(i.id)}" ${M.sel.has(i.id) ? "checked" : ""}></td><td><b>${esc(i.title)}</b><div class="muted small">${esc(i.author)}</div></td><td><span class="badge">${esc(i.kind.toUpperCase())}</span></td></tr>`).join("");
   main.innerHTML = pageHead("media", "Music & Books", `Copy songs and books from the iPhone to this ${PC}.`) + tabs +
     `<div class="toolbar"><button class="btn small" data-action="media-all">Select all</button>${n ? '<button class="btn small" data-action="media-none">Clear</button>' : ""}
-      <span class="muted small">Save to <b style="color:var(--ink)">${esc(M.dest || (state.about ? `${state.about.data_export}/${tab === "music" ? "Music" : "Books"}` : "…"))}</b></span><button class="btn link small" data-action="media-dest">Change…</button><span class="spacer"></span>
+      <span class="muted small">Save to <b style="color:var(--ink)">${esc(M.dest || (state.about ? `${state.about.data_export}${ON_MAC ? "/" : "\\"}${tab === "music" ? "Music" : "Books"}` : "Documents"))}</b></span><button class="btn link small" data-action="media-dest">Change…</button><span class="spacer"></span>
       <button class="btn primary" data-action="media-copy" ${n && !running ? "" : "disabled"}>${running ? '<span class="spin"></span> Copying…' : n ? `Copy ${n} to ${PC}` : "Select items to copy"}</button></div>` +
     (items.length ? `<table class="list"><tr><th></th><th>${tab === "music" ? "Song" : "Book"}</th><th>${tab === "music" ? "Album" : "Type"}</th>${tab === "music" ? '<th class="num">Size</th>' : ""}</tr>${rows}</table>`
       : `<div class="card muted">No ${tab === "music" ? "songs" : "books"} stored on this iPhone.${tab === "music" ? " Songs from Apple Music downloads are protected and only play in the Music app." : ""}</div>`) +
@@ -1077,12 +1091,19 @@ async function pollJobs() {
 function closeQuietly(kind, oldSession, newSession) {
   if (oldSession && oldSession !== newSession) post(`/api/${kind}/${oldSession}/close`).catch(() => {});
 }
-function sourceFailed(kind, message, needsPassword = false) {
+function sourceFailed(kind, message, needsPassword = false, usedPassword) {
   state.opening = state.opening || {}; state.sourceError = state.sourceError || {};
   state.opening[kind] = false;
-  if (/password/i.test(message || "") && state.source) state.source.password = undefined;  // a wrong one: ask again
-  state.sourceError[kind] = { message, needsPassword };
-  if (KIND_OF[state.page] === kind) render();
+  // a wrong password: forget it, but only if it is still the one in use (a slower job may report an older one)
+  if (/password/i.test(message || "") && state.source && state.source.password === usedPassword) state.source.password = undefined;
+  // the backup needs its password: every page shows "Enter password" instead of asking again by itself
+  for (const k of needsPassword ? ["messages", "whatsapp", "data"] : [kind]) state.sourceError[k] = { message, needsPassword };
+  if (KIND_OF[state.page] === kind || needsPassword) render();
+}
+/* did this finished open belong to the backup (and app) the pages show now? */
+function openStillWanted(info) {
+  if (!info || !state.source || info.path !== state.source.path) return false;
+  return info.kind !== "whatsapp" || info.source === waWanted();
 }
 function onJobFinished(j) {
   if (j.kind === "pair") { state.jobs.delete(j.id); refreshDevices(); return; }
@@ -1092,12 +1113,16 @@ function onJobFinished(j) {
     if (j.status === "done") {
       const page = pageForSource(j.result.source);
       const slot = state.chat[page];
+      const info = (state.openJobs || {})[j.id];
       (state.opening || {})[page] = false;
+      if (info && !openStillWanted(info)) { closeQuietly("messages", j.result.session, null); render(); return; }  // the user moved on to another backup
       closeQuietly("messages", slot.session, j.result.session);  // the backup opened before: free its working copies
       Object.assign(slot, { session: j.result.session, source: j.result.source, label: j.result.label, device: j.result.device, chats: j.result.chats, chatId: null, checked: new Set(), preview: null, query: "", dest: slot.dest || j.result.default_dest });
       if (state.page === page) render();
     } else {
-      sourceFailed((state.openJobs || {})[j.id] || "messages", j.error || "Couldn't open the backup.");
+      const info = (state.openJobs || {})[j.id] || { kind: "messages" };
+      if (!openStillWanted(info) && state.source && info.path) { (state.opening || {})[info.kind] = false; render(); return; }
+      sourceFailed(info.kind, j.error || "Couldn't open the backup.", false, info.password);
     }
     return;
   }
@@ -1105,11 +1130,17 @@ function onJobFinished(j) {
     state.jobs.delete(j.id);
     if (j.status === "done") {
       const r = j.result;
+      const info = (state.openJobs || {})[j.id];
       (state.opening || {}).data = false;
+      if (info && !openStillWanted(info)) { closeQuietly("data", r.session, null); render(); return; }  // the user moved on to another backup
       closeQuietly("data", state.data.session, r.session);
       state.data = Object.assign(newDataSlot(), { session: r.session, device: r.device, ios: r.ios, backupDate: r.backup_date, counts: r.counts, labels: r.labels, dest: state.data.dest || r.default_dest, tab: state.data.tab });
       if (isDataPage()) render();
-    } else sourceFailed("data", j.error || "Couldn't open the backup.");
+    } else {
+      const info = (state.openJobs || {})[j.id] || { kind: "data" };
+      if (!openStillWanted(info) && state.source && info.path) { (state.opening || {}).data = false; render(); return; }
+      sourceFailed("data", j.error || "Couldn't open the backup.", false, info.password);
+    }
     return;
   }
   if (j.kind === "export-data" && isDataPage()) renderData();
@@ -1121,7 +1152,15 @@ function onJobFinished(j) {
 function renderJobs() {
   const box = $("#jobs");
   for (const j of state.jobs.values()) {  // finished cards close by themselves after a while (failures stay)
-    if (j.status === "done" && !j.doneAt) { j.doneAt = Date.now(); setTimeout(() => { const x = state.jobs.get(j.id); if (x && x.status === "done" && !box.matches(":hover")) { state.jobs.delete(j.id); renderJobs(); } }, 15000); }
+    if (j.status === "done" && !j.doneAt && !["backup", "transfer"].includes(j.kind)) {  // those stay: their result matters
+      j.doneAt = Date.now();
+      const later = () => setTimeout(() => {
+        const x = state.jobs.get(j.id); if (!x || x.status !== "done") return;
+        if (box.matches(":hover") || document.hidden) { later(); return; }  // being read, or the window is away: wait
+        state.jobs.delete(j.id); renderJobs();
+      }, 15000);
+      later();
+    }
   }
   box.innerHTML = [...state.jobs.values()].map((j) => {
     const pct = j.progress == null ? null : Math.round(j.progress);
@@ -1218,7 +1257,7 @@ function showModal(html) {
   if (m.hidden) modalReturnFocus = document.activeElement;
   m.innerHTML = `<div class="card" role="dialog" aria-modal="true"><button class="modal-x" data-close title="Close (Esc)" aria-label="Close">×</button>${html}</div>`;
   m.hidden = false;
-  const f = $("input:not([type=hidden])", m) || $(".card .btn.primary", m) || $(".card button:not(.modal-x)", m);
+  const f = $("input:not([type=hidden])", m) || $(".card .btn.primary:not(.danger)", m) || $(".card [data-close]:not(.modal-x)", m) || $(".modal-x", m);
   if (f) f.focus();
 }
 function hideModal() {
@@ -1247,11 +1286,11 @@ async function openBackup(path, source, password) {
   const kind = pageForSource(source);
   try {
     const job = await post("/api/messages/open", password == null ? { path, source } : { path, source, password });
-    state.openJobs = state.openJobs || {}; state.openJobs[job.id] = kind;  // to know which page a failure belongs to
+    state.openJobs = state.openJobs || {}; state.openJobs[job.id] = { kind, path, source, password };  // to check its result still applies
     watchJob(job);
   } catch (e) {
-    if (e.data && e.data.needs_password) { sourceFailed(kind, e.message, true); askSourcePassword(kind, e.message); }
-    else sourceFailed(kind, e.message);
+    if (e.data && e.data.needs_password) { sourceFailed(kind, e.message, true, password); askSourcePassword(kind, e.message); }
+    else sourceFailed(kind, e.message, false, password);
   }
 }
 
@@ -1400,7 +1439,7 @@ document.addEventListener("click", async (e) => {
     else if (act === "source-change") { if (!state.backups) state.backups = await api("/api/backups"); showSourcePicker(); }
     else if (act === "source-use") { const b = ((state.backups || {}).backups || []).find((x) => x.path === btn.dataset.path); hideModal(); if (b) useSource(srcFrom(b), isDataPage() || isChatPage() ? null : "data"); }
     else if (act === "source-unlock") { askSourcePassword(KIND_OF[state.page]); }
-    else if (act === "wa-switch") { const W = chatSlot("whatsapp"); W.wantSource = W.source === "whatsapp_business" ? "whatsapp" : "whatsapp_business"; closeQuietly("messages", W.session, null); Object.assign(W, { session: null, chats: [], chatId: null, preview: null, checked: new Set() }); delete (state.sourceError || {}).whatsapp; render(); }
+    else if (act === "wa-switch") { const W = chatSlot("whatsapp"); W.wantSource = waWanted() === "whatsapp_business" ? "whatsapp" : "whatsapp_business"; (state.opening || {}).whatsapp = false; closeQuietly("messages", W.session, null); Object.assign(W, { session: null, chats: [], chatId: null, preview: null, checked: new Set() }); delete (state.sourceError || {}).whatsapp; render(); }
     else if (act === "open-data") { const b = ((state.backups || {}).backups || []).find((x) => x.path === btn.dataset.path); if (b) useSource(srcFrom(b), "data"); }
     else if (act === "contacts-export") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: ["contacts"], dest: state.data.dest, include_chats: false, make_pdf: false })); }
     else if (act === "pro-info") showProInfo();
@@ -1465,10 +1504,10 @@ function toggleTile(t, shift) {
   if (shift && state.anchor && vis.includes(state.anchor)) {
     const [a, b] = [vis.indexOf(state.anchor), vis.indexOf(id)].sort((x, y) => x - y);
     vis.slice(a, b + 1).forEach((x) => state.selected.add(x));
-    $$(".tile", main).forEach((el) => el.classList.toggle("sel", state.selected.has(el.dataset.id)));
+    $$(".tile", main).forEach((el) => { const on = state.selected.has(el.dataset.id); el.classList.toggle("sel", on); el.setAttribute("aria-pressed", String(on)); });
   } else {
     state.selected.has(id) ? state.selected.delete(id) : state.selected.add(id);
-    t.classList.toggle("sel", state.selected.has(id)); state.anchor = id;
+    t.classList.toggle("sel", state.selected.has(id)); t.setAttribute("aria-pressed", String(state.selected.has(id))); state.anchor = id;
   }
   const n = state.selected.size; const b = $('[data-action="export-photos"]');
   const exporting = [...state.jobs.values()].some((j) => j.kind === "photos" && j.status === "running");
