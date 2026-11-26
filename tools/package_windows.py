@@ -55,6 +55,7 @@ def main() -> None:
         "--copy-metadata", "pymobiledevice3",
         "--hidden-import", "iphone_backup_decrypt",
         "--hidden-import", "send2trash",
+        "--hidden-import", "send2trash.win.modern",
         "--hidden-import", "psutil",
         "--exclude-module", "pytest", "--exclude-module", "IPython", "--exclude-module", "numpy",
     ]
