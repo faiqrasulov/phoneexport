@@ -8,6 +8,7 @@ Encrypted backups are decrypted with the backup password via iphone_backup_decry
 from __future__ import annotations
 
 import csv
+import hashlib
 import html
 import logging
 import plistlib
@@ -231,6 +232,31 @@ class ChatSession:
         self._lock = threading.Lock()
         self.db: Optional[sqlite3.Connection] = None
         self.contacts = self._load_contacts()
+
+    IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".gif", ".webp", ".tif", ".tiff"}
+
+    def image_preview(self, domain: str, rel: str, big: bool = False) -> tuple[Path, str]:
+        """A photo from these chats, small enough to show inside the conversation (HEIC becomes JPEG).
+        Only this app's own area of the backup, and only pictures."""
+        allowed = {"MediaDomain"} if self.kind == "messages" else {getattr(self, "domain", "")}
+        rel = rel or ""
+        if domain not in allowed or not rel or ".." in Path(rel).parts or Path(rel).suffix.lower() not in self.IMAGE_SUFFIXES:
+            raise UserFacingError("That picture is not part of these chats.")
+        key = hashlib.sha1(f"{domain}/{rel}".encode()).hexdigest()[:16]
+        view = self.workdir / "view"  # inside the session's folder, removed when the backup is closed
+        src = view / f"{key}{Path(rel).suffix.lower()}"
+        out = view / f"{key}.{'big' if big else 'small'}.jpg"
+        with self.__dict__.setdefault("_img_lock", threading.Lock()):
+            if not src.exists() and not self.reader.extract(domain, rel, src, journal=False):
+                raise UserFacingError("That picture is not in this backup.")
+            if not out.exists():
+                system.convert_image(src, out, "jpeg", 82, 1600 if big else 480)
+        if out.exists():
+            return out, "image/jpeg"
+        plain = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".gif": "image/gif", ".webp": "image/webp"}
+        if src.suffix.lower() in plain:  # couldn't be made smaller: the picture as it is
+            return src, plain[src.suffix.lower()]
+        raise UserFacingError("That picture could not be shown.")
 
     def _open_db(self, path: Path) -> sqlite3.Connection:
         db = sqlite3.connect(system.ro_uri(path), uri=True, check_same_thread=False)

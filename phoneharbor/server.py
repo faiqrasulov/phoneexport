@@ -193,7 +193,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     @app.get("/api/about")
     async def about():
         return {"version": __version__, "log": str(paths.LOG_FILE) if paths.LOG_FILE.exists() else None,
-                "data_export": str(paths.DEFAULT_DATA_EXPORT)}
+                "data_export": str(paths.DEFAULT_DATA_EXPORT), "home": str(Path.home())}
 
     @app.get("/api/devices")
     async def list_devices():
@@ -317,6 +317,11 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         get = getattr(devices, "deleted_status", None)  # the demo phones have no Recently Deleted
         return await get(udid) if get else {"ready": True, "checking": False, "ids": []}
 
+    @app.get("/api/devices/{udid}/photos/dates")
+    async def photos_dates(udid: str):
+        get = getattr(devices, "photo_dates", None)
+        return {"dates": await get(udid) if get else {}}
+
     @app.get("/api/devices/{udid}/photos/thumb")
     async def thumb(udid: str, id: str):
         data = await devices.thumbnail(udid, id)
@@ -426,6 +431,13 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         s = sessions.get(sid)
         msgs = await asyncio.to_thread(s.messages, chat_id, limit)
         return {"messages": msgs}
+
+    @app.get("/api/messages/{sid}/image")
+    async def chat_image(sid: str, domain: str, rel: str, big: bool = False):
+        """A photo inside a conversation, made small for the chat view (big=1 for the enlarged view)."""
+        s = sessions.get(sid)
+        p, mime = await asyncio.to_thread(s.image_preview, domain, rel, big)
+        return FileResponse(p, media_type=mime, headers={"Cache-Control": "private, max-age=3600"})
 
     @app.post("/api/messages/{sid}/export")
     async def export_messages(sid: str, body: MessagesExport):

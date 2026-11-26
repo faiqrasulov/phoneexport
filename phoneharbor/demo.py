@@ -592,6 +592,9 @@ class DemoDevices:
             items.append({"id": f"{p.parent.name}/{p.name}", "name": p.name, "folder": p.parent.name, "kind": kind,
                           "live_motion": False, "live_companion": None})
         items.sort(key=lambda i: (i["folder"], i["name"]), reverse=True)
+        now = datetime.now().astimezone()
+        for n, i in enumerate(items):  # taken every few days, newest first: the page shows month headings
+            i["date"] = (now - timedelta(days=3 * n, hours=n % 7)).isoformat()
         return items
 
     def _local(self, photo_id: str) -> Path:

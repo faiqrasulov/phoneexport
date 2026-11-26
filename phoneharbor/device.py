@@ -14,6 +14,7 @@ import re
 import shutil
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -500,21 +501,25 @@ class DeviceManager:
         items = await self._afc_call(udid, scan)
         self._photo_index[udid] = {i["id"]: i for i in items}
         _mark_deleted(items, (self._trash.get(udid) or {}).get("ids"))  # what we knew last time; refreshed in the background
+        dates = (self._trash.get(udid) or {}).get("dates") or {}
+        for i in items:
+            if i["id"] in dates:
+                i["date"] = dates[i["id"]]
         return items
 
     async def deleted_status(self, udid: str) -> dict[str, Any]:
         """Photos in "Recently Deleted" stay in the camera roll folder for 30 days; only the Photos library database
         knows which they are. The library (~650 MB, and iOS rewrites it often) is copied in the background, so the
         photo grid never waits for it: callers poll this until "ready"."""
-        st = self._trash.setdefault(udid, {"ids": None, "task": None, "at": 0.0})
+        st = self._trash.setdefault(udid, {"ids": None, "dates": None, "task": None, "at": 0.0})
         cache = paths.CACHE / "photos-library" / udid
         if st["ids"] is None and (cache / "Photos.sqlite").exists():
-            st["ids"] = await asyncio.to_thread(trashed_from_library, cache)  # last copy: instant, nearly current
+            st["ids"], st["dates"] = await asyncio.to_thread(library_facts, cache)  # last copy: instant, nearly current
         running = st["task"] is not None and not st["task"].done()
         if not running and time.monotonic() - st["at"] > 120:
             async def refresh() -> None:
                 try:
-                    st["ids"] = await asyncio.wait_for(self.deleted_photos(udid), 900)
+                    st["ids"], st["dates"] = await asyncio.wait_for(self.library_facts(udid), 900)
                 except Exception as exc:  # noqa: BLE001 - keep what we had
                     log.info("could not refresh the Photos library: %s", exc)
                 finally:
@@ -523,7 +528,7 @@ class DeviceManager:
             running = True
         if st["ids"] is not None:
             _mark_deleted(list((self._photo_index.get(udid) or {}).values()), st["ids"])
-        return {"ready": st["ids"] is not None, "checking": running, "ids": sorted(st["ids"] or [])}
+        return {"ready": st["ids"] is not None, "checking": running, "ids": sorted(st["ids"] or []), "dated": len(st.get("dates") or {})}
 
     async def photo_library(self, udid: str) -> Path:
         """A copy of the iPhone's Photos library database, kept between visits and only re-copied when it changes
@@ -556,8 +561,15 @@ class DeviceManager:
         return await self._afc_call(udid, sync)
 
     async def deleted_photos(self, udid: str) -> set[str]:
+        return (await self.library_facts(udid))[0]
+
+    async def library_facts(self, udid: str) -> tuple[set[str], dict[str, str]]:
         folder = await self.photo_library(udid)
-        return await asyncio.to_thread(trashed_from_library, folder)
+        return await asyncio.to_thread(library_facts, folder)
+
+    async def photo_dates(self, udid: str) -> dict[str, str]:
+        """When each camera-roll item was taken, once the Photos library has been read (empty before)."""
+        return (self._trash.get(udid) or {}).get("dates") or {}
 
     def _check_photo_id(self, udid: str, photo_id: str) -> str:
         # Only ever read files under /DCIM that came from our own listing.
@@ -732,8 +744,13 @@ async def _stream_from_phone(afc: AfcService, src: str, target: Path, size: int)
 
 
 def trashed_from_library(folder: Path) -> set[str]:
-    """Camera-roll ids ("100APPLE/IMG_0001.HEIC") of photos in Recently Deleted, from a Photos library copy.
-    Works on a throwaway clone, because opening the database folds its journal into it."""
+    """Camera-roll ids ("100APPLE/IMG_0001.HEIC") of photos in Recently Deleted, from a Photos library copy."""
+    return library_facts(folder)[0]
+
+
+def library_facts(folder: Path) -> tuple[set[str], dict[str, str]]:
+    """From a Photos library copy: the ids in Recently Deleted, and when each photo was taken (ISO dates, for the
+    month headings on the Photos page). Works on a throwaway clone, because opening the database folds its journal in."""
     import sqlite3
 
     with tempfile.TemporaryDirectory(dir=paths.CACHE) as tmp:
@@ -744,16 +761,27 @@ def trashed_from_library(folder: Path) -> set[str]:
         try:
             cols = {r[1] for r in con.execute("PRAGMA table_info(ZASSET)")}
             if not {"ZDIRECTORY", "ZFILENAME", "ZTRASHEDSTATE"} <= cols:
-                return set()
-            rows = con.execute("SELECT ZDIRECTORY, ZFILENAME FROM ZASSET WHERE ZTRASHEDSTATE = 1").fetchall()
+                return set(), {}
+            date_col = "ZDATECREATED" if "ZDATECREATED" in cols else "NULL"
+            rows = con.execute(f"SELECT ZDIRECTORY, ZFILENAME, ZTRASHEDSTATE, {date_col} FROM ZASSET").fetchall()
         finally:
             con.close()
-    out = set()
-    for directory, name in rows:
-        if directory and name:
-            folder_name = directory.split("/", 1)[1] if directory.upper().startswith("DCIM/") else directory
-            out.add(f"{folder_name}/{name}")
-    return out
+    trashed: set[str] = set()
+    dates: dict[str, str] = {}
+    epoch = datetime(2001, 1, 1, tzinfo=timezone.utc)
+    for directory, name, state, created in rows:
+        if not (directory and name):
+            continue
+        folder_name = directory.split("/", 1)[1] if directory.upper().startswith("DCIM/") else directory
+        pid = f"{folder_name}/{name}"
+        if state == 1:
+            trashed.add(pid)
+        if isinstance(created, (int, float)):
+            try:
+                dates[pid] = (epoch + timedelta(seconds=created)).isoformat()
+            except (OverflowError, ValueError):
+                pass
+    return trashed, dates
 
 
 # ---------------------------------------------------------------- storage by category
