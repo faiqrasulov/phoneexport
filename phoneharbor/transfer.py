@@ -83,7 +83,7 @@ async def preflight(devices, source: str, target: str, mode: str) -> dict[str, A
             add("ok", f"{label} is installed on both.")
         for who in (s, t):
             if who.get("backup_encryption"):
-                add("error", f"{who['name']} makes encrypted backups. Turn that off for the move (Finder › {who['name']} › "
+                add("error", f"{who['name']} makes encrypted backups. Turn that off for the move ({system.APPLE_APP} › {who['name']} › "
                              "untick “Encrypt local backup”), then turn it back on afterwards.")
         add("info", f"Only {label} changes on {t['name']}; its other data is backed up and put back exactly as it is now.")
         add("warn", f"Turn off Find My on {t['name']} first (Settings › your name › Find My). iOS refuses to restore while it is on.")
@@ -121,7 +121,7 @@ def merge_app_data(src_backup: Path, dst_backup: Path, bundle: str) -> dict[str,
         src_domains = [d for (d,) in src_db.execute("SELECT DISTINCT domain FROM Files") if app_domain(d, bundle)]
         if not src_domains:
             raise UserFacingError("The sending phone's backup has no data for this app. If WhatsApp's end-to-end encrypted "
-                                  "backup is on, WhatsApp leaves its chats out of Mac backups.")
+                                  f"backup is on, WhatsApp leaves its chats out of {system.PC} backups.")
         dst_domains = [d for (d,) in dst_db.execute("SELECT DISTINCT domain FROM Files") if app_domain(d, bundle)]
         removed = 0
         for d in dst_domains:  # remove the receiving phone's own copy of the app data

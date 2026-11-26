@@ -792,7 +792,7 @@ class DataSession:
                      else f"<div class=tile style='opacity:.55'>{icon_svg(SECTION_ICONS.get(t, 'data'), 44)}<div><b>{html.escape(t)}</b><span>{html.escape(line)}</span></div></div>")
                     for t, link, line in tiles
                 )
-                + "</div><p style='margin-top:24px;color:#5b6773;font-size:13px'>Made by PhoneHarbor on this Mac. "
+                + f"</div><p style='margin-top:24px;color:#5b6773;font-size:13px'>Made by PhoneHarbor on this {system.PC}. "
                 "Open any section; everything works offline.</p>"
             )
             (out / "index.html").write_text(_page(f"{self.device_name} – iPhone archive", "Everything PhoneHarbor found in this backup", body, icon="data"), encoding="utf-8")

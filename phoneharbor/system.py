@@ -17,7 +17,9 @@ IS_MAC = sys.platform == "darwin"
 IS_WINDOWS = os.name == "nt"
 
 # Words the interface uses for this computer's own places.
-COMPUTER = "This Mac" if IS_MAC else "This PC"
+PC = "Mac" if IS_MAC else "PC"  # "this Mac" / "this PC"
+COMPUTER = f"This {PC}"
+APPLE_APP = "Finder" if IS_MAC else "Apple Devices"  # Apple's own app for iPhone backups
 TRASH = "Trash" if IS_MAC else "Recycle Bin"
 FILE_MANAGER = "Finder" if IS_MAC else "File Explorer"
 
@@ -66,12 +68,16 @@ def open_contacts_file(vcf: Path) -> None:
 def move_to_trash(p: Path) -> tuple[bool, str]:
     if IS_WINDOWS:
         try:
-            from send2trash import send2trash
-
+            # Only send2trash's IFileOperation path (needs pywin32) refuses what the Recycle Bin can't hold.
+            # Its older fallback would delete such a folder for good without asking, so never use that one.
+            from send2trash.win.modern import send2trash
+        except ImportError:
+            return False, "the Recycle Bin helper (pywin32) is missing"
+        try:
             send2trash(str(p))
             return True, ""
         except Exception as exc:  # noqa: BLE001
-            return False, str(exc)
+            return False, f"{exc}. If the backup is too big for the Recycle Bin, delete its folder in File Explorer instead"
     try:
         from Foundation import NSURL, NSFileManager
 
@@ -163,6 +169,8 @@ def convert_image(src: Path, out: Path, fmt: str = "jpeg", quality: int = 90, ma
         proc = subprocess.run(cmd, capture_output=True, text=True)
         ok = proc.returncode == 0 and out.exists() and out.stat().st_size > 0
         return ok, "" if ok else (proc.stderr or proc.stdout or "could not convert").strip()[-160:]
+    if src.suffix.lower() == ".dng":  # Pillow would only save the small preview inside a raw photo
+        return False, "raw (DNG) photos can't be converted on Windows yet"
     try:
         from PIL import ImageOps
 

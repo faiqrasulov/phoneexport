@@ -168,37 +168,43 @@ def edge_pdf(html_path: Path, pdf_path: Path, timeout: float = 180.0) -> int:
 
     from . import paths
 
+    edge = _edge()  # before writing anything, so nothing is left behind when Edge is missing
     page = html_path.read_text(encoding="utf-8").replace('loading="lazy"', "").replace("<head>", "<head>" + PRINT_CSS, 1)
     if PRINT_CSS not in page:
         page = PRINT_CSS + page
     # next to the original, so its photos (attachments/…) load the same way
     copy = html_path.with_name(f".print-{uuid.uuid4().hex[:8]}.html")
-    copy.write_text(page, encoding="utf-8")
     profile = paths.WORK / f"edge-{uuid.uuid4().hex[:8]}"
     tmp = pdf_path.with_suffix(".partial.pdf")
     tmp.unlink(missing_ok=True)
-    cmd = [str(_edge()), "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+    cmd = [str(edge), "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
            "--disable-extensions", "--allow-file-access-from-files", "--no-pdf-header-footer",
            "--virtual-time-budget=10000", f"--user-data-dir={profile}", f"--print-to-pdf={tmp}", copy.resolve().as_uri()]
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+    proc = None
     try:
+        copy.write_text(page, encoding="utf-8")
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
         deadline, last, steady = time.time() + timeout, -1, 0
         while time.time() < deadline:
             time.sleep(0.5)
             size = tmp.stat().st_size if tmp.exists() else -1
+            ended = proc.poll() is not None
             if size > 0 and size == last:
                 steady += 1
-                if proc.poll() is not None or steady >= 4:  # Edge sometimes stays open after writing the PDF
+                if ended or steady >= 4:  # Edge sometimes stays open after writing the PDF
                     break
             else:
                 steady = 0
-            last = size
-            if proc.poll() is not None and not tmp.exists():
+            if ended and size <= 0:  # Edge quit with no PDF, or an empty one: no point waiting
                 raise RuntimeError("Microsoft Edge could not make the PDF.")
+            last = size
         else:
             raise RuntimeError("Making the PDF took too long.")
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     finally:
-        if proc.poll() is None:
+        if proc is not None and proc.poll() is None:
             _kill_tree(proc.pid)
         copy.unlink(missing_ok=True)
         shutil.rmtree(profile, ignore_errors=True)

@@ -122,7 +122,7 @@ class DeviceManager:
     async def paired_lockdown(self, udid: str):
         ld = await answer(self.lockdown(udid))
         if not ld.paired:
-            raise UserFacingError("This Mac is not trusted by the iPhone yet. Click Trust this Mac first.")
+            raise UserFacingError(f"This {system.PC} is not trusted by the iPhone yet. Click Trust this {system.PC} first.")
         return ld
 
     async def forget(self, udid: str) -> None:

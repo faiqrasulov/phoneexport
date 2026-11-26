@@ -394,7 +394,7 @@ async def list_backups() -> dict[str, Any]:
                 if not d["connected"]:
                     unplugged.append(d)
             continue  # Finder's folder needs Full Disk Access; reported below
-        place = describe_location(root)["name"] if source == "phoneharbor" else "Sample" if source == "sample" else "Finder"
+        place = describe_location(root)["name"] if source == "phoneharbor" else "Sample" if source == "sample" else system.APPLE_APP
         for child in children:
             b = read_backup(child, source)
             if b:

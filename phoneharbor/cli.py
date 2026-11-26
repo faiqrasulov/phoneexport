@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from .system import PC
 
 class _Job:
     """Prints progress on one line instead of a UI progress bar."""
@@ -74,7 +75,7 @@ async def _device(args: argparse.Namespace):
     if not devices:
         raise SystemExit("No iPhone found. Connect it with a cable and unlock it.")
     if not ready:
-        raise SystemExit("The iPhone does not trust this Mac yet. Open PhoneHarbor and click Trust this Mac.")
+        raise SystemExit(f"The iPhone does not trust this {PC} yet. Open PhoneHarbor and click Trust this {PC}.")
     return dm, ready[0]
 
 
@@ -99,7 +100,7 @@ async def _pick_backup(which: str) -> Path:
         return known_backup_folder(which)
     found = [b for b in (await list_backups())["backups"] if b["complete"]]
     if not found:
-        raise SystemExit("No finished backup on this Mac yet. Run: phoneharbor backup")
+        raise SystemExit(f"No finished backup on this {PC} yet. Run: phoneharbor backup")
     return Path(found[0]["path"])
 
 
@@ -237,7 +238,7 @@ async def cmd_photos(args):
 
 
 def main(argv: Optional[list[str]] = None) -> None:
-    ap = argparse.ArgumentParser(prog="phoneharbor", description="PhoneHarbor: your iPhone, on your Mac.")
+    ap = argparse.ArgumentParser(prog="phoneharbor", description=f"PhoneHarbor: your iPhone, on your {PC}.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def add(name, fn, help_):

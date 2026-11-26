@@ -173,7 +173,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/devices/{udid}/pair")
     async def pair(udid: str):
-        job = jobs.running("pair", udid) or jobs.start("pair", "Trusting this Mac", lambda j: devices.pair(j, udid), udid)
+        job = jobs.running("pair", udid) or jobs.start("pair", f"Trusting this {system.PC}", lambda j: devices.pair(j, udid), udid)
         return job.to_dict()
 
     @app.get("/api/devices/{udid}/info")
@@ -222,7 +222,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
             raise UserFacingError("Unknown kind of media.")
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_DATA_EXPORT / ("Music" if body.kind == "music" else "Books")
         n = len(body.ids)
-        return jobs.start("media", f"Copying {n} {'song' if body.kind == 'music' else 'book'}{'s' if n != 1 else ''} to the Mac",
+        return jobs.start("media", f"Copying {n} {'song' if body.kind == 'music' else 'book'}{'s' if n != 1 else ''} to the {system.PC}",
                           lambda j: devices.copy_media(j, udid, body.kind, body.ids, dest), udid).to_dict()
 
     @app.get("/api/devices/{udid}/photos")
@@ -258,7 +258,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         if not body.ids:
             raise UserFacingError("Select at least one photo or video.")
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_PHOTO_EXPORT / datetime.now().strftime("%Y-%m-%d")
-        title = f"Copying {len(body.ids)} item{'s' if len(body.ids) != 1 else ''} to the Mac"
+        title = f"Copying {len(body.ids)} item{'s' if len(body.ids) != 1 else ''} to the {system.PC}"
         job = jobs.start(
             "photos",
             title,
@@ -626,15 +626,15 @@ def checkup(info: dict[str, Any]) -> list[dict[str, Any]]:
         level = "good" if (pct or 0) >= 15 and free >= 5 else "watch" if (pct or 0) >= 8 and free >= 2 else "bad"
         text = f"{free:g} GB free of {s.get('total_gb'):g} GB."
         if level != "good":
-            text += " Copy photos to the Mac or remove large apps to make room."
+            text += f" Copy photos to the {system.PC} or remove large apps to make room."
         out.append({"key": "storage", "level": level, "title": "Storage", "text": text, "action": "photos" if level != "good" else None})
     last = info.get("last_backup")
     if not last:
-        out.append({"key": "backup", "level": "bad", "title": "Backup", "text": "No backup on this Mac yet.", "action": "backup"})
+        out.append({"key": "backup", "level": "bad", "title": "Backup", "text": f"No backup on this {system.PC} yet.", "action": "backup"})
     else:
         days = (datetime.now(timezone.utc) - datetime.fromisoformat(last)).days
         level = "good" if days <= 7 else "watch" if days <= 30 else "bad"
         when = "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago"
-        out.append({"key": "backup", "level": level, "title": "Backup", "text": f"Last backup on this Mac: {when}.",
+        out.append({"key": "backup", "level": level, "title": "Backup", "text": f"Last backup on this {system.PC}: {when}.",
                     "action": "backup" if level != "good" else None})
     return out

@@ -515,7 +515,7 @@ class DemoDevices:
         if udid not in DEMO_PHONES:
             raise UserFacingError("No iPhone found. Connect it with a cable and unlock it.")
         if udid not in self.trusted:
-            raise UserFacingError("This Mac is not trusted by the iPhone yet. Click Trust this Mac first.")
+            raise UserFacingError(f"This {system.PC} is not trusted by the iPhone yet. Click Trust this {system.PC} first.")
 
     async def pair(self, job: Job, udid: str) -> dict[str, Any]:
         job.update(detail="On your iPhone, tap Trust and enter your passcode.")
