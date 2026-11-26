@@ -12,12 +12,11 @@ import plistlib
 import random
 import shutil
 import sqlite3
-import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from . import paths
+from . import paths, system
 from .errors import UserFacingError
 from .jobs import Job
 from .messages import APPLE_EPOCH
@@ -285,7 +284,7 @@ def _protobuf_note(text: str) -> bytes:
 
 
 def _tone_m4a(seconds: float = 1.5) -> bytes:
-    """A short real AAC recording made with macOS's afconvert."""
+    """A short real AAC recording (afconvert on a Mac, PyAV on Windows)."""
     import math
     import struct
     import tempfile
@@ -298,8 +297,7 @@ def _tone_m4a(seconds: float = 1.5) -> bytes:
             w.setsampwidth(2)
             w.setframerate(16000)
             w.writeframes(b"".join(struct.pack("<h", int(6000 * math.sin(2 * math.pi * 523 * i / 16000))) for i in range(int(16000 * seconds))))
-        subprocess.run(["/usr/bin/afconvert", "-f", "m4af", "-d", "aac", str(wav), str(m4a)], check=False,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        system.audio_to_m4a(wav, m4a)
         return m4a.read_bytes() if m4a.exists() else b""
 
 
@@ -731,4 +729,4 @@ def _strip_whatsapp(folder: Path) -> None:
 
 
 def heic_available() -> bool:
-    return subprocess.run(["/usr/bin/sips", "--help"], capture_output=True).returncode == 0
+    return system.heic_supported()

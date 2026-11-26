@@ -187,6 +187,6 @@ async def run_sample_backup(job: Job, devices, udid: str) -> dict[str, Any]:
                "kept_files": flt.kept, "kept_gb": round(flt.kept_bytes / GB, 2), "skipped_files": flt.dropped,
                "samples": flt.groups, "encrypted": bool(encrypted),
                "note": "Sample backup: for reading and exporting only. Files were left out on purpose, so it can never restore a phone."}
-    (folder / backups.SAMPLE_MARKER).write_text(json.dumps(summary, indent=2))
+    (folder / backups.SAMPLE_MARKER).write_text(json.dumps(summary, indent=2), encoding="utf-8")
     backups._size_cache.pop(str(folder), None)
     return {"folder": str(folder), **summary}

@@ -14,7 +14,6 @@ import plistlib
 import re
 import shutil
 import sqlite3
-import subprocess
 import threading
 import uuid
 import zlib
@@ -22,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from . import paths
+from . import paths, system
 from .errors import UserFacingError
 from .jobs import Job
 from .messages import (
@@ -677,8 +676,7 @@ class DataSession:
         if out.suffix.lower() == ".amr":
             m4a = out.with_suffix(".m4a")
             if not m4a.exists():
-                subprocess.run(["/usr/bin/afconvert", "-f", "m4af", "-d", "aac", str(out), str(m4a)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                system.audio_to_m4a(out, m4a)
             if m4a.exists():
                 return m4a, "audio/mp4"
             return out, "audio/amr"
@@ -875,9 +873,7 @@ class DataSession:
             playable = target
             if ok and target.suffix.lower() == ".amr":
                 m4a = target.with_suffix(".m4a")
-                subprocess.run(["/usr/bin/afconvert", "-f", "m4af", "-d", "aac", str(target), str(m4a)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-                if m4a.exists():
+                if system.audio_to_m4a(target, m4a):
                     playable = m4a
             label = it.get("title") or it.get("who") or ""
             rows.append([_fmt(it["time"]), label, it.get("number", ""), it["duration_s"], target.name if ok else "(not in backup)"])

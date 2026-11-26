@@ -5,7 +5,6 @@ import asyncio
 import logging
 import secrets
 import shutil
-import subprocess
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,8 +15,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, backups, paths, settings
-from .errors import PasswordNeeded, UserFacingError, friendly_error
+from . import __version__, backups, paths, settings, system
+from .errors import AppleDevicesMissing, PasswordNeeded, UserFacingError, friendly_error
 from .jobs import Jobs
 from . import converter, expert, transfer
 from .backupdata import KIND_LABELS, DataSession
@@ -155,14 +154,22 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         return page.replace("__PH_TOKEN__", token).replace("__PH_DEMO__", "true" if demo else "false").replace(
             "__PH_VERSION__", asset_tag
-        )
+        ).replace("__PH_OS__", "mac" if system.IS_MAC else "windows").replace("__PH_PC__", "Mac" if system.IS_MAC else "PC")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     # ---------------- devices
     @app.get("/api/devices")
     async def list_devices():
-        return {"devices": await devices.list_devices(), "demo": demo}
+        try:
+            return {"devices": await devices.list_devices(), "demo": demo}
+        except AppleDevicesMissing:  # Windows without Apple Devices / iTunes: the window shows how to fix it
+            return {"devices": [], "demo": demo, "needs_apple_devices": True}
+
+    @app.post("/api/open-apple-devices")
+    async def open_apple_devices():
+        system.open_apple_devices_store()
+        return {"ok": True}
 
     @app.post("/api/devices/{udid}/pair")
     async def pair(udid: str):
@@ -424,7 +431,10 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         if vcf is None:
             raise UserFacingError("This backup has no contacts.")
         count = vcf.read_text(encoding="utf-8", errors="replace").count("BEGIN:VCARD")
-        subprocess.Popen(["/usr/bin/open", "-a", "Contacts", str(vcf)])
+        try:
+            system.open_contacts_file(vcf)
+        except OSError as exc:  # Windows: no app is set up for contacts files
+            raise UserFacingError("This PC has no app for contacts files. Use Download, then import contacts.vcf into Outlook or Gmail.") from exc
         return {"count": count}
 
     @app.get("/api/data/{sid}/domains")
@@ -577,14 +587,15 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         udid = (backups.read_backup(folder, "") or {}).get("udid")
         if udid and (jobs.running("backup", udid) or jobs.running("transfer", udid)):
             raise UserFacingError("This iPhone is being backed up right now. Wait until it finishes.")
-        return await asyncio.to_thread(backups.move_to_trash, folder)
+        closed = sessions.close_for(folder)  # its Messages / data views hold files open
+        return {**await asyncio.to_thread(backups.move_to_trash, folder), "closed": closed}
 
     @app.post("/api/reveal")
     async def reveal(body: PathBody):
         p = Path(body.path).expanduser()
         if not p.exists():
             raise UserFacingError("That folder no longer exists.")
-        subprocess.Popen(["/usr/bin/open", "-R", str(p)] if p.is_file() else ["/usr/bin/open", str(p)])
+        system.reveal(p)
         return {"ok": True}
 
     return app

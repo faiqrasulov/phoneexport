@@ -11,12 +11,12 @@ import re
 import shutil
 import sqlite3
 import struct
-import subprocess
 import zlib
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
+from . import system
 from .backupdata import SOURCES, DataSession, _cols, note_text_from_blob
 from .errors import UserFacingError
 from .messages import SMS_DB, WHATSAPP_APPS, safe_name
@@ -121,8 +121,7 @@ def image_preview(s: DataSession, domain: str, rel: str) -> tuple[Path, str]:
     if path.suffix.lower() in (".heic", ".heif", ".tif", ".tiff"):
         jpg = path.with_suffix(".preview.jpg")
         if not jpg.exists():
-            subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-Z", "1600", str(path), "--out", str(jpg)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            system.convert_image(path, jpg, "jpeg", 85, 1600)
         if jpg.exists():
             return jpg, "image/jpeg"
     head = path.open("rb").read(8)

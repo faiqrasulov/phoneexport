@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from . import paths, settings
+from . import paths, settings, system
 from .errors import UserFacingError
 from .jobs import Job
 from .models import marketing_name
@@ -56,7 +56,9 @@ def volume_info(path: Path) -> dict[str, Any]:
 
 
 def _drive_of(path: Path) -> Optional[Path]:
-    """/Volumes/<drive> for a path on an external drive, None for a path on this Mac's own disk."""
+    """/Volumes/<drive> (Mac) or E:\\ (Windows) for a path on an external drive, None for a path on the computer's own disk."""
+    if system.IS_WINDOWS:
+        return system.windows_drive_of(path)
     parts = Path(path).parts
     return Path(*parts[:3]) if len(parts) >= 3 and parts[1] == "Volumes" else None
 
@@ -70,21 +72,38 @@ def _existing_parent(path: Path) -> Path:
 
 def _fs_warning(fs: str) -> Optional[str]:
     fs = (fs or "").upper()
-    if "FAT32" in fs or fs.startswith("MS-DOS"):
+    if "FAT32" in fs or fs.startswith("MS-DOS") or fs == "FAT":
+        if system.IS_WINDOWS:
+            return ("This drive uses FAT32, which cannot hold files over 4 GB, so a backup can fail halfway. "
+                    "Reformat it as NTFS or exFAT first (right-click the drive in File Explorer › Format).")
         return ("This drive uses FAT32, which cannot hold files over 4 GB, so a backup can fail halfway. "
                 "Reformat it as APFS (Mac only) or exFAT (Mac and Windows) in Disk Utility first.")
     return None
+
+
+def _describe_windows_drive(root: Path, drive: Path) -> dict[str, Any]:
+    info = system.windows_volume_info(drive)
+    if not info:
+        return {"path": str(root), "name": str(drive).rstrip("\\"), "external": True, "connected": False, "free_gb": None, "total_gb": None,
+                "filesystem": None, "warning": "This drive is not connected. Plug it in to back up to it or to see the backups on it."}
+    usage = shutil.disk_usage(drive)
+    return {"path": str(root), "name": info["name"], "external": True, "connected": True,
+            "free_gb": round(usage.free / GB, 1), "total_gb": round(usage.total / GB, 1), "filesystem": info["filesystem"],
+            "warning": _fs_warning(info["filesystem"])}
 
 
 def describe_location(root: Path) -> dict[str, Any]:
     """Name, free space and problems for a backup folder (which may be on an unplugged drive)."""
     root = Path(root)
     drive = _drive_of(root)
-    if drive is None:  # on this Mac's own disk
+    if drive is None:  # on the computer's own disk
         usage = shutil.disk_usage(_existing_parent(root))
-        name = "This Mac" if root == paths.BACKUPS else f"This Mac ({root.name})"
+        name = system.COMPUTER if root == paths.BACKUPS else f"{system.COMPUTER} ({root.name})"
         return {"path": str(root), "name": name, "external": False, "connected": True,
-                "free_gb": round(usage.free / GB, 1), "total_gb": round(usage.total / GB, 1), "filesystem": "APFS", "warning": None}
+                "free_gb": round(usage.free / GB, 1), "total_gb": round(usage.total / GB, 1),
+                "filesystem": "NTFS" if system.IS_WINDOWS else "APFS", "warning": None}
+    if system.IS_WINDOWS:
+        return _describe_windows_drive(root, drive)
     if not os.path.ismount(drive):
         return {"path": str(root), "name": drive.name, "external": True, "connected": False, "free_gb": None, "total_gb": None,
                 "filesystem": None, "warning": "This drive is not connected. Plug it in to back up to it or to see the backups on it."}
@@ -99,8 +118,17 @@ def describe_location(root: Path) -> dict[str, Any]:
 
 
 def drives() -> list[dict[str, Any]]:
-    """Places a backup can go: this Mac, plus every writable external drive that is plugged in."""
+    """Places a backup can go: this computer, plus every writable external drive that is plugged in."""
     out = [describe_location(paths.BACKUPS)]
+    out[0]["usable"] = True
+    if system.IS_WINDOWS:
+        for d in system.windows_drives():
+            if not d["writable"]:
+                continue
+            loc = describe_location(d["root"] / FOLDER_ON_DRIVE)
+            loc["usable"] = loc["warning"] is None
+            out.append(loc)
+        return out
     try:
         volumes = sorted(Path("/Volumes").iterdir())
     except OSError:
@@ -165,7 +193,7 @@ def space_check(root: Path, udid: str, used_gb: Optional[float], exact: bool = T
     elif not ok:
         msg = (f"Not enough space on {d['name']}: {d['free_gb']:g} GB free, but this backup needs {'about' if exact or incremental else 'up to'} {needed:g} GB"
                + (" (it is the first backup of this iPhone here)" if not incremental else "")
-               + (f" and {reserve:g} GB must stay free for macOS." if reserve >= RESERVE_SYSTEM_GB else ".")
+               + (f" and {reserve:g} GB must stay free for {'Windows' if system.IS_WINDOWS else 'macOS'}." if reserve >= RESERVE_SYSTEM_GB else ".")
                + (" Choose a drive with more free space, or make room on this one." if d["external"]
                   else " Connect an external SSD or hard drive and choose it as the backup place."))
     return {"ok": ok, "needed_gb": needed, "exact": exact or incremental, "reserve_gb": reserve, "incremental": incremental, "location": d, "message": msg}
@@ -271,18 +299,12 @@ async def run_restore(job: Job, devices, target_udid: str, backup_root: Path, so
 
 # ---------------------------------------------------------------- deleting
 def move_to_trash(folder: Path) -> dict[str, Any]:
-    """Move a backup folder to the macOS Trash (it can be put back until the Trash is emptied)."""
+    """Move a backup folder to the Trash / Recycle Bin (it can be put back until that is emptied)."""
     folder = known_backup_folder(str(folder))
     meta = read_backup(folder, "") or {}
-    try:
-        from Foundation import NSURL, NSFileManager
-
-        ok, _, err = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(
-            NSURL.fileURLWithPath_(str(folder)), None, None)
-    except ImportError:  # not on a Mac with PyObjC
-        ok, err = False, "the Trash is not available"
+    ok, err = system.move_to_trash(folder)
     if not ok:
-        raise UserFacingError(f"Could not move the backup to the Trash ({err}). Check that the drive is connected and try again.")
+        raise UserFacingError(f"Could not move the backup to the {system.TRASH} ({err}). Check that the drive is connected and try again.")
     _size_cache.pop(str(folder), None)
     return {"name": meta.get("name"), "date": meta.get("date"), "path": str(folder)}
 
@@ -306,7 +328,7 @@ def _marker(folder: Path) -> dict[str, Any]:
     try:
         import json
 
-        return json.loads((folder / SAMPLE_MARKER).read_text())
+        return json.loads((folder / SAMPLE_MARKER).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
@@ -344,14 +366,8 @@ async def _size_gb(folder: Path) -> Optional[float]:
     cached = _size_cache.get(key)
     if cached and cached[0] == stamp:
         return cached[1]
-    proc = await asyncio.create_subprocess_exec(
-        "/usr/bin/du", "-sk", key, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
-    )
-    out, _ = await proc.communicate()
-    try:
-        size = round(int(out.split()[0]) * 1024 / 1e9, 2)
-    except (IndexError, ValueError):
-        size = None
+    used = await asyncio.to_thread(system.folder_size, folder)
+    size = round(used / 1e9, 2) if used is not None else None
     _size_cache[key] = (stamp, size)
     return size
 

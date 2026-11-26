@@ -13,11 +13,10 @@ from __future__ import annotations
 import plistlib
 import shutil
 import sqlite3
-import subprocess
 from pathlib import Path
 from typing import Any, Optional
 
-from . import backups, settings
+from . import backups, settings, system
 from .errors import UserFacingError
 from .jobs import Job
 
@@ -172,9 +171,7 @@ def _clone_backup(src: Path, dst: Path) -> None:
     if dst.exists():
         shutil.rmtree(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if subprocess.run(["/bin/cp", "-c", "-R", str(src), str(dst)], capture_output=True).returncode != 0:
-        shutil.rmtree(dst, ignore_errors=True)
-        shutil.copytree(src, dst)
+    system.copy_tree(src, dst)
 
 
 # ---------------------------------------------------------------- running a transfer

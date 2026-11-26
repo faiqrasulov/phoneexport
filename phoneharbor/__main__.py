@@ -40,6 +40,16 @@ def _mac_identity(icon: Path) -> None:
         pass
 
 
+def _windows_identity() -> None:
+    """Group the window under PhoneHarbor's own taskbar button and icon instead of Python's."""
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhoneHarbor")
+    except Exception:  # noqa: BLE001 - cosmetic only
+        pass
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog="phoneharbor")
     ap.add_argument("--demo", action="store_true", help="use a sample iPhone and sample data")
@@ -52,7 +62,9 @@ def main() -> None:
     demo = args.demo or os.environ.get("PHONEHARBOR_DEMO") == "1"
     if demo and "PHONEHARBOR_HOME" not in os.environ:
         # Keep sample data away from real backups.
-        os.environ["PHONEHARBOR_HOME"] = str(Path.home() / "Library/Application Support/PhoneHarbor Demo")
+        from .system import app_support
+
+        os.environ["PHONEHARBOR_HOME"] = str(app_support(Path.home()).with_name("PhoneHarbor Demo"))
 
     from . import paths
 
@@ -102,7 +114,10 @@ def main() -> None:
 
     import webview
 
-    _mac_identity(Path(__file__).parent / "static" / "icon.png")
+    if sys.platform == "darwin":
+        _mac_identity(Path(__file__).parent / "static" / "icon.png")
+    else:
+        _windows_identity()
     window = webview.create_window("PhoneHarbor" + (" (demo)" if demo else ""), url, width=1220, height=800, min_size=(940, 620))
     window.events.loaded += lambda: _accept_dropped_files(window)
     webview.start()

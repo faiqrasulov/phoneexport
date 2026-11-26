@@ -1,4 +1,5 @@
-"""Turn an exported HTML page into a paginated A4 PDF with macOS's own WebKit (the engine Safari uses).
+"""Turn an exported HTML page into a paginated A4 PDF with macOS's own WebKit (the engine Safari uses),
+or on Windows with Microsoft Edge (see edge_pdf).
 
 How: WebKit draws the whole page as one tall PDF page; the page itself reports where each message,
 row or note ends, so page breaks never cut through a bubble; Quartz then slices the tall page into A4
@@ -139,9 +140,81 @@ def render(html_path: Path, pdf_path: Path, timeout: float = 150.0) -> int:
     return len(breaks)
 
 
+PRINT_CSS = ("<style>@page{size:A4;margin:10mm}"
+             "header{position:static!important}"
+             f"{BREAK_SELECTORS}{{break-inside:avoid}}"
+             "audio,video{display:none}</style>")
+
+
+def _edge() -> Path:
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        if base:
+            p = Path(base) / "Microsoft/Edge/Application/msedge.exe"
+            if p.exists():
+                return p
+    raise RuntimeError("Microsoft Edge is needed to make PDFs on Windows, and it was not found.")
+
+
+def _kill_tree(pid: int) -> None:
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True, creationflags=0x08000000)
+
+
+def edge_pdf(html_path: Path, pdf_path: Path, timeout: float = 180.0) -> int:
+    """Windows: print the page to an A4 PDF with Microsoft Edge (built into Windows), never cutting a message
+    in two. Edge runs hidden with its own empty profile, so it never touches the user's browser."""
+    import re
+    import shutil
+    import uuid
+
+    from . import paths
+
+    page = html_path.read_text(encoding="utf-8").replace('loading="lazy"', "").replace("<head>", "<head>" + PRINT_CSS, 1)
+    if PRINT_CSS not in page:
+        page = PRINT_CSS + page
+    # next to the original, so its photos (attachments/…) load the same way
+    copy = html_path.with_name(f".print-{uuid.uuid4().hex[:8]}.html")
+    copy.write_text(page, encoding="utf-8")
+    profile = paths.WORK / f"edge-{uuid.uuid4().hex[:8]}"
+    tmp = pdf_path.with_suffix(".partial.pdf")
+    tmp.unlink(missing_ok=True)
+    cmd = [str(_edge()), "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+           "--disable-extensions", "--allow-file-access-from-files", "--no-pdf-header-footer",
+           "--virtual-time-budget=10000", f"--user-data-dir={profile}", f"--print-to-pdf={tmp}", copy.resolve().as_uri()]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+    try:
+        deadline, last, steady = time.time() + timeout, -1, 0
+        while time.time() < deadline:
+            time.sleep(0.5)
+            size = tmp.stat().st_size if tmp.exists() else -1
+            if size > 0 and size == last:
+                steady += 1
+                if proc.poll() is not None or steady >= 4:  # Edge sometimes stays open after writing the PDF
+                    break
+            else:
+                steady = 0
+            last = size
+            if proc.poll() is not None and not tmp.exists():
+                raise RuntimeError("Microsoft Edge could not make the PDF.")
+        else:
+            raise RuntimeError("Making the PDF took too long.")
+    finally:
+        if proc.poll() is None:
+            _kill_tree(proc.pid)
+        copy.unlink(missing_ok=True)
+        shutil.rmtree(profile, ignore_errors=True)
+    data = tmp.read_bytes()
+    if not data.startswith(b"%PDF"):
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError("Microsoft Edge could not make the PDF.")
+    os.replace(tmp, pdf_path)
+    return len(re.findall(rb"/Type\s*/Page(?!s)", data))
+
+
 def html_to_pdf(html_path: Path, pdf_path: Path, timeout: float = 180.0) -> int:
     """Render in a separate process; returns the number of pages."""
     pdf_path.unlink(missing_ok=True)
+    if sys.platform != "darwin":
+        return edge_pdf(html_path, pdf_path, timeout)
     try:
         if getattr(sys, "frozen", False):  # inside the packaged app: the app itself is the worker
             cmd, cwd = [sys.executable, "--pdf-worker", str(html_path), str(pdf_path)], None

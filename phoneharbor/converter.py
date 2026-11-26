@@ -1,19 +1,19 @@
 """Convert iPhone photos and videos into formats every computer opens.
 
-Photos: HEIC/HEIF (and PNG, TIFF, DNG…) → JPEG or PNG with macOS `sips` (keeps the photo's metadata).
-Videos: HEVC/MOV → H.264 MP4 with macOS `avconvert`. Originals are never changed.
+Photos: HEIC/HEIF (and PNG, TIFF, DNG…) → JPEG or PNG with macOS `sips`, or pillow-heif on Windows
+(both keep the photo's metadata).
+Videos: HEVC/MOV → H.264 MP4 with macOS `avconvert`, or PyAV on Windows. Originals are never changed.
 """
 from __future__ import annotations
 
 import logging
 import os
 import shutil
-import subprocess
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
-from . import paths, spawn
+from . import paths, system
 from .errors import UserFacingError
 from .jobs import Job
 
@@ -59,21 +59,26 @@ def _tool_env() -> dict[str, str]:
     return env
 
 
-def _clone_or_copy(src: Path, dst: Path) -> None:
-    """Copy inside PhoneHarbor's own process (it may open files in Downloads that a helper tool may not).
-    On APFS this is an instant clone that takes no extra space."""
-    import ctypes
+def _mac_convert(src: Path, out: Path, target_ext: str, photo_format: str, quality: int, video_preset: str) -> tuple[bool, str]:
+    from . import spawn  # macOS only
 
-    try:
-        libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
-        if libc.clonefile(str(src).encode(), str(dst).encode(), 0) == 0:
-            return
-    except (OSError, AttributeError):
-        pass
-    shutil.copyfile(src, dst)
+    if target_ext == ".mp4":
+        # Apple's converter, run as its own launchd job (inside the app it fails on iPhone HDR videos)
+        cmd, how = ["/usr/bin/avconvert", "--preset", VIDEO_PRESETS[video_preset], "--source", str(src), "--output", str(out)], "job"
+    else:
+        cmd = ["/usr/bin/sips", "-s", "format", photo_format] + (["-s", "formatOptions", str(int(quality))] if photo_format == "jpeg" else [])
+        cmd, how = cmd + [str(src), "--out", str(out)], "child"
+    out.unlink(missing_ok=True)
+    proc = spawn.run_as_job(cmd, src.parent) if how == "job" else spawn.run(cmd, _tool_env())
+    if proc.returncode == 0 and out.exists() and out.stat().st_size > 0:
+        return True, ""
+    text = (proc.stderr or proc.stdout or "").strip()
+    log.warning("could not convert %s with %s: rc=%s err=%r", src.name, Path(cmd[0]).name, proc.returncode, text[-600:])
+    return False, text.splitlines()[-1][:160] if text else "could not convert"
 
 
-def _convert_one(f: Path, target_ext: str, photo_format: str, quality: int, video_preset: str, folder: Path) -> tuple[bool, str]:
+def _convert_one(f: Path, target_ext: str, photo_format: str, quality: int, video_preset: str, folder: Path,
+                 progress=None) -> tuple[bool, str]:
     """Convert one file through a private working copy, then put the result in `folder`."""
     import uuid
 
@@ -82,33 +87,27 @@ def _convert_one(f: Path, target_ext: str, photo_format: str, quality: int, vide
     try:
         try:
             src = work / f"source{f.suffix.lower()}"
-            _clone_or_copy(f, src)
+            system.clone_or_copy(f, src)
         except PermissionError:
-            return False, "macOS did not let PhoneHarbor open this file. Choose it with “Choose photos or videos…”, or allow PhoneHarbor in System Settings › Privacy & Security › Files and Folders."
+            if system.IS_MAC:
+                return False, "macOS did not let PhoneHarbor open this file. Choose it with “Choose photos or videos…”, or allow PhoneHarbor in System Settings › Privacy & Security › Files and Folders."
+            return False, "Windows did not let PhoneHarbor open this file. Close any program that has it open and try again."
         out = work / f"result{target_ext}"
-        if target_ext == ".mp4":
-            # Apple's converter, run as its own launchd job (inside the app it fails on iPhone HDR videos)
-            cmds = [("job", ["/usr/bin/avconvert", "--preset", VIDEO_PRESETS[video_preset], "--source", str(src), "--output", str(out)])]
+        if system.IS_MAC:
+            ok, reason = _mac_convert(src, out, target_ext, photo_format, quality, video_preset)
+        elif target_ext == ".mp4":
+            ok, reason = system.video_to_mp4(src, out, video_preset, progress)
         else:
-            cmds = [("child", ["/usr/bin/sips", "-s", "format", photo_format] + (["-s", "formatOptions", str(int(quality))] if photo_format == "jpeg" else [])
-                     + [str(src), "--out", str(out)])]
-        reason = "could not convert"
-        for how, cmd in cmds:
-            out.unlink(missing_ok=True)
-            proc = spawn.run_as_job(cmd, work) if how == "job" else spawn.run(cmd, _tool_env())
-            if proc.returncode == 0 and out.exists() and out.stat().st_size > 0:
-                break
-            text = (proc.stderr or proc.stdout or "").strip()
-            reason = text.splitlines()[-1][:160] if text else reason
-            log.warning("could not convert %s with %s: rc=%s err=%r", f.name, Path(cmd[0]).name, proc.returncode, text[-600:])
-        else:
+            ok, reason = system.convert_image(src, out, photo_format, quality)
+        if not ok:
+            log.warning("could not convert %s: %s", f.name, reason)
             return False, reason
         try:
             folder.mkdir(parents=True, exist_ok=True)
             final = _unique(folder / f"{f.stem}{target_ext}")
             shutil.move(str(out), final)
         except PermissionError:
-            return False, f"macOS did not let PhoneHarbor save into {folder.name}. Untick “Next to the originals” or choose another folder."
+            return False, f"{'macOS' if system.IS_MAC else 'Windows'} did not let PhoneHarbor save into {folder.name}. Untick “Next to the originals” or choose another folder."
         try:
             shutil.copystat(f, final)  # keep the original date
         except OSError:
@@ -150,7 +149,10 @@ def convert(job: Job, selected: list[str], next_to_originals: bool, dest: str | 
             skipped += 1  # already in that format
             continue
         target_ext = (".jpg" if photo_format == "jpeg" else ".png") if ext in PHOTO_IN else ".mp4"
-        ok, reason = _convert_one(f, target_ext, photo_format, quality, video_preset, folder)
+        def step(frac: float, n=n) -> None:  # long videos: move the bar within this file
+            job.update(progress=100 * (n - 1 + frac) / len(files))
+
+        ok, reason = _convert_one(f, target_ext, photo_format, quality, video_preset, folder, step)
         if ok:
             converted += 1
         else:

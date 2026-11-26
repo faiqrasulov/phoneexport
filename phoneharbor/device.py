@@ -1,7 +1,7 @@
 """Talking to the iPhone: discovery, trust, device facts, apps and photos.
 
-Everything goes through macOS's own usbmuxd service (the one Finder uses) via the
-open-source pymobiledevice3 library. Nothing here modifies the iPhone except
+Everything goes through Apple's usbmuxd service (built into macOS; on Windows it comes with the
+Apple Devices app or iTunes) via the open-source pymobiledevice3 library. Nothing here modifies the iPhone except
 pairing (the "Trust This Computer" record) and reading files.
 """
 from __future__ import annotations
@@ -12,7 +12,6 @@ import os
 import posixpath
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -26,8 +25,8 @@ from pymobiledevice3.services.house_arrest import HouseArrestService
 from pymobiledevice3.services.installation_proxy import InstallationProxyService
 from pymobiledevice3.services.springboard import SpringBoardServicesService
 
-from . import paths
-from .errors import UserFacingError, friendly_error
+from . import paths, system
+from .errors import AppleDevicesMissing, UserFacingError, friendly_error
 from .jobs import Job
 from .models import marketing_name
 
@@ -76,6 +75,8 @@ class DeviceManager:
         try:
             muxed = await usbmux.list_devices()
         except Exception as exc:  # usbmuxd down or unreachable
+            if system.IS_WINDOWS and not system.apple_service_running():
+                raise AppleDevicesMissing() from exc
             raise UserFacingError(friendly_error(exc)) from exc
         seen: dict[str, Any] = {}
         for dev in muxed:
@@ -325,10 +326,7 @@ class DeviceManager:
         cache.parent.mkdir(parents=True, exist_ok=True)
         raw = cache.with_suffix(".png")
         raw.write_bytes(png)
-        proc = await asyncio.create_subprocess_exec("/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "80",
-                                                    "-Z", "640", str(raw), "--out", str(cache),
-                                                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-        await proc.wait()
+        await asyncio.to_thread(system.convert_image, raw, cache, "jpeg", 80, 640)
         raw.unlink(missing_ok=True)
         return cache.read_bytes() if cache.exists() else None
 
@@ -531,11 +529,7 @@ class DeviceManager:
                 local.write_bytes(await afc.get_file_contents(src))
 
             await self._afc_call(udid, fetch)
-            proc = await asyncio.create_subprocess_exec(
-                "/usr/bin/sips", "-s", "format", "jpeg", "-Z", "360", str(local), "--out", str(out),
-                stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-            )
-            await proc.wait()
+            await asyncio.to_thread(system.convert_image, local, out, "jpeg", 80, 360)
             return out.read_bytes() if out.exists() else None
 
     async def export_photos(
@@ -594,11 +588,8 @@ class DeviceManager:
                 raise
             if convert_heic and target.suffix.lower() in (".heic", ".heif"):
                 jpg = _unique_path(target.with_suffix(".jpg"))
-                proc = await asyncio.create_subprocess_exec(
-                    "/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "92", str(target), "--out", str(jpg),
-                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-                )
-                if await proc.wait() == 0 and jpg.exists():
+                ok, _ = await asyncio.to_thread(system.convert_image, target, jpg, "jpeg", 92)
+                if ok and jpg.exists():
                     shutil.copystat(target, jpg)
                     target.unlink()
                     target = jpg
@@ -637,9 +628,7 @@ def trashed_from_library(folder: Path) -> set[str]:
     with tempfile.TemporaryDirectory(dir=paths.CACHE) as tmp:
         for name in ("Photos.sqlite", "Photos.sqlite-wal"):
             if (folder / name).exists():
-                done = subprocess.run(["/bin/cp", "-c", str(folder / name), str(Path(tmp) / name)], capture_output=True)
-                if done.returncode != 0:  # not APFS: a plain copy
-                    shutil.copyfile(folder / name, Path(tmp) / name)
+                system.clone_or_copy(folder / name, Path(tmp) / name)
         con = sqlite3.connect(Path(tmp) / "Photos.sqlite")
         try:
             cols = {r[1] for r in con.execute("PRAGMA table_info(ZASSET)")}

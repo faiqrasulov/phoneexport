@@ -14,14 +14,13 @@ import plistlib
 import re
 import shutil
 import sqlite3
-import subprocess
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from . import paths
+from . import paths, system
 from .errors import PasswordNeeded, UserFacingError
 from .jobs import Job
 
@@ -292,10 +291,7 @@ class ChatSession:
                     continue
                 if target.suffix.lower() in (".heic", ".heif"):
                     jpg = target.with_suffix(".jpg")
-                    subprocess.run(
-                        ["/usr/bin/sips", "-s", "format", "jpeg", str(target), "--out", str(jpg)],
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
-                    )
+                    system.convert_image(target, jpg, "jpeg", 85)
                     a["view"] = f"attachments/{jpg.name}" if jpg.exists() else None
                 a["local"] = f"attachments/{target.name}"
         return missing
@@ -679,3 +675,17 @@ class Sessions:
     def close_all(self) -> None:
         for sid in list(self._open):
             self.close(sid)
+
+    def close_for(self, folder: Path) -> list[str]:
+        """Close every open chat/data session on this backup (Windows cannot move a folder whose files are open).
+        Returns the ids that were closed."""
+        target, closed = Path(folder).resolve(), []
+        for sid, s in list(self._open.items()):
+            try:
+                same = Path(s.folder).resolve() == target
+            except (AttributeError, OSError):
+                same = False
+            if same:
+                self.close(sid)
+                closed.append(sid)
+        return closed
