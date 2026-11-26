@@ -257,7 +257,7 @@ class DataSession:
                 target = self.workdir / f"{kind}.sqlite"
                 try:
                     if self.reader.extract(domain, rel, target):
-                        conn = sqlite3.connect(f"file:{target}?mode=ro", uri=True, check_same_thread=False)
+                        conn = sqlite3.connect(system.ro_uri(target), uri=True, check_same_thread=False)
                         conn.row_factory = sqlite3.Row
                         self._where[kind] = (domain, rel)
                         break
@@ -549,7 +549,7 @@ class DataSession:
             target = self.workdir / f"reminders-{i}.sqlite"
             if not (target.exists() or self.reader.extract(REMINDERS_DOMAIN, rel, target)):
                 continue
-            con = sqlite3.connect(f"file:{target}?mode=ro", uri=True)
+            con = sqlite3.connect(system.ro_uri(target), uri=True)
             con.row_factory = sqlite3.Row
             try:
                 rc = _cols(con, "ZREMCDREMINDER")
@@ -716,10 +716,10 @@ class DataSession:
         if not self.reader.file_id(domain, rel):
             raise UserFacingError("That file is not in this backup.")
         dest.mkdir(parents=True, exist_ok=True)
-        target = dest / safe_name(Path(rel).name, 150)
-        i = 2
+        first = Path(safe_name(Path(rel).name, 150))
+        target, i = dest / first.name, 2
         while target.exists():
-            target = dest / f"{Path(rel).stem} ({i}){Path(rel).suffix}"
+            target = dest / f"{first.stem} ({i}){first.suffix}"
             i += 1
         if not self.reader.extract(domain, rel, target):
             raise UserFacingError("That file could not be copied out of the backup.")

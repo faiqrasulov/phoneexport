@@ -78,9 +78,19 @@ def handle_key(handle: Optional[str]) -> str:
     return digits[-9:] if len(digits) >= 7 else digits
 
 
+_WINDOWS_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+
 def safe_name(text: str, limit: int = 60) -> str:
+    """A file or folder name that works on macOS and Windows. When it is too long, the title is shortened and a
+    trailing " [id]" and file extension are kept, so two long titles never end up with the same name."""
     cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", text).strip(" .")
-    return (cleaned or "chat")[:limit]
+    tail = re.search(r"(?: \[[^\]\[]{1,40}\])?(?:\.[A-Za-z0-9]{1,5})?$", cleaned).group(0)
+    stem = cleaned[: len(cleaned) - len(tail)] if tail else cleaned
+    stem = stem[: max(1, limit - len(tail))].rstrip(" .") or "chat"
+    if stem.split(".")[0].upper() in _WINDOWS_RESERVED:
+        stem = "_" + stem
+    return stem + tail
 
 
 def _load_plist(p: Path) -> dict[str, Any]:
@@ -123,7 +133,7 @@ class BackupReader:
             self.manifest = folder / "Manifest.db"
         if not self.manifest.exists():
             raise UserFacingError("This backup is incomplete (Manifest.db is missing). Make a new backup.")
-        self._db = sqlite3.connect(f"file:{self.manifest}?mode=ro", uri=True, check_same_thread=False)
+        self._db = sqlite3.connect(system.ro_uri(self.manifest), uri=True, check_same_thread=False)
         self._lock = threading.Lock()
 
     def file_id(self, domain: str, relative_path: str) -> Optional[str]:
@@ -191,7 +201,7 @@ class ChatSession:
         self.contacts = self._load_contacts()
 
     def _open_db(self, path: Path) -> sqlite3.Connection:
-        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+        db = sqlite3.connect(system.ro_uri(path), uri=True, check_same_thread=False)
         db.row_factory = sqlite3.Row
         return db
 
@@ -202,7 +212,7 @@ class ChatSession:
         try:
             if not self.reader.extract(*ADDRESS_BOOK, ab):
                 return names
-            con = sqlite3.connect(f"file:{ab}?mode=ro", uri=True)
+            con = sqlite3.connect(system.ro_uri(ab), uri=True)
             try:
                 rows = con.execute(
                     "SELECT p.First, p.Last, p.Organization, v.value FROM ABPerson p "
@@ -676,16 +686,21 @@ class Sessions:
         for sid in list(self._open):
             self.close(sid)
 
+    def ids_for(self, folder: Path) -> list[str]:
+        """Ids of the open chat/data sessions on this backup."""
+        target, found = Path(folder).resolve(), []
+        for sid, s in list(self._open.items()):
+            try:
+                if Path(s.folder).resolve() == target:
+                    found.append(sid)
+            except (AttributeError, OSError):
+                pass
+        return found
+
     def close_for(self, folder: Path) -> list[str]:
         """Close every open chat/data session on this backup (Windows cannot move a folder whose files are open).
         Returns the ids that were closed."""
-        target, closed = Path(folder).resolve(), []
-        for sid, s in list(self._open.items()):
-            try:
-                same = Path(s.folder).resolve() == target
-            except (AttributeError, OSError):
-                same = False
-            if same:
-                self.close(sid)
-                closed.append(sid)
+        closed = self.ids_for(folder)
+        for sid in closed:
+            self.close(sid)
         return closed

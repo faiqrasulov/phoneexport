@@ -115,7 +115,7 @@ def merge_app_data(src_backup: Path, dst_backup: Path, bundle: str) -> dict[str,
     for b in (src_backup, dst_backup):
         if _plist(b / "Manifest.plist").get("IsEncrypted"):
             raise UserFacingError("Encrypted backups cannot be combined. Turn off backup encryption for the move.")
-    src_db = sqlite3.connect(f"file:{src_backup / 'Manifest.db'}?mode=ro", uri=True)
+    src_db = sqlite3.connect(system.ro_uri(src_backup / 'Manifest.db'), uri=True)
     dst_db = sqlite3.connect(dst_backup / "Manifest.db")
     try:
         src_domains = [d for (d,) in src_db.execute("SELECT DISTINCT domain FROM Files") if app_domain(d, bundle)]

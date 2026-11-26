@@ -711,6 +711,7 @@ class DemoDevices:
 
 async def _pretend_restore(job: Job, span, label: str) -> None:
     lo, hi = span
+    job.cancellable = False  # like a real restore: it can't be stopped
     for pct in range(0, 101, 5):
         job.update(progress=lo + (hi - lo) * pct / 100, detail=f"{label}… {pct}% (demo: the phone is not changed)")
         await asyncio.sleep(0.08)

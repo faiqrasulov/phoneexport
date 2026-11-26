@@ -20,7 +20,7 @@ from .errors import AppleDevicesMissing, PasswordNeeded, UserFacingError, friend
 from .jobs import Jobs
 from . import converter, expert, transfer
 from .backupdata import KIND_LABELS, DataSession
-from .messages import Sessions, open_chat_session
+from .messages import Sessions, open_chat_session, safe_name
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -126,6 +126,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     app = FastAPI(title="PhoneHarbor", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.token = token
+    app.state.jobs = jobs
     asset_tag = f"{__version__}-{secrets.token_hex(4)}"  # new per launch so the window never shows stale CSS/JS
 
     @app.middleware("http")
@@ -302,6 +303,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         existing = jobs.running("backup", udid)
         if existing:
             return existing.to_dict()
+        if jobs.busy(("transfer",)):
+            raise UserFacingError("A transfer is running. Back up when it has finished.")
         if not force:
             check = await _space(udid)
             if not check["ok"]:
@@ -314,6 +317,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         existing = jobs.running("backup", udid)  # one backup of a phone at a time
         if existing:
             return existing.to_dict()
+        if jobs.busy(("transfer",)):
+            raise UserFacingError("A transfer is running. Back up when it has finished.")
         if demo:
             return JSONResponse({"error": "Sample backups need a real iPhone."}, status_code=400)
         from . import sample
@@ -358,7 +363,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
             "messages",
             f"Exporting {n} {s.label} conversation{'s' if n != 1 else ''}",
             lambda j: asyncio.to_thread(s.export, j, body.chat_ids, dest, body.include_attachments, body.make_pdf),
-            sid,
+            sid, threaded=True,
         ).to_dict()
 
     @app.post("/api/messages/{sid}/close")
@@ -417,7 +422,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_DATA_EXPORT
         title = "Exporting everything" if not body.kinds else f"Exporting {', '.join(KIND_LABELS[k] for k in body.kinds)}"
         return jobs.start("export-data", title,
-                          lambda j: asyncio.to_thread(s.export, j, body.kinds, dest, body.include_chats and not body.kinds, body.make_pdf), sid).to_dict()
+                          lambda j: asyncio.to_thread(s.export, j, body.kinds, dest, body.include_chats and not body.kinds, body.make_pdf), sid,
+                          threaded=True).to_dict()
 
     @app.post("/api/data/{sid}/contacts-to-mac")
     async def contacts_to_mac(sid: str):
@@ -474,7 +480,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         r = await asyncio.to_thread(expert.recover_deleted, s, source)
         dest = Path(body.path).expanduser() if body.path else paths.DEFAULT_DATA_EXPORT
         dest.mkdir(parents=True, exist_ok=True)
-        target = dest / f"Recovered {r['label']} - {s.device_name} - {datetime.now():%Y-%m-%d %H.%M}.txt"
+        target = dest / safe_name(f"Recovered {r['label']} - {s.device_name} - {datetime.now():%Y-%m-%d %H.%M}.txt", 150)
         lines = [f"Possible deleted {r['label']} text from {s.device_name}", r.get("note", ""), ""] + [
             f"[{i['where']}] {i['text']}" for i in r["items"]]
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -489,7 +495,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         s = data_session(sid)
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_DATA_EXPORT
         return jobs.start("export-data", f"Saving {body.app} data",
-                          lambda j: asyncio.to_thread(expert.save_app_data, s, body.app, dest), sid).to_dict()
+                          lambda j: asyncio.to_thread(expert.save_app_data, s, body.app, dest), sid,
+                          threaded=True, cancellable=False).to_dict()  # one quick copy with no progress steps to stop at
 
     @app.get("/api/data/{sid}/chatapps/{app_name}/chats")
     async def data_app_chats(sid: str, app_name: str):
@@ -504,7 +511,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         s = data_session(sid)
         dest = Path(body.dest).expanduser() if body.dest else paths.DEFAULT_MESSAGES_EXPORT
         return jobs.start("export-data", f"Exporting {app_name} chats",
-                          lambda j: asyncio.to_thread(expert.export_app_chats, j, s, app_name, dest, body.make_pdf), sid).to_dict()
+                          lambda j: asyncio.to_thread(expert.export_app_chats, j, s, app_name, dest, body.make_pdf), sid,
+                          threaded=True).to_dict()
 
     @app.post("/api/data/{sid}/close")
     async def close_data(sid: str):
@@ -526,6 +534,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         mode = _mode(body.mode)
         if jobs.running("transfer"):
             raise UserFacingError("A transfer is already running.")
+        if jobs.running("backup", body.source) or jobs.running("backup", body.target):
+            raise UserFacingError("One of these devices is being backed up. Start the transfer when that has finished.")
         check = await transfer.preflight(devices, body.source, body.target, mode)
         if not check["ok"]:
             raise UserFacingError(next(c["text"] for c in check["checks"] if c["level"] == "error"))
@@ -556,7 +566,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         n = len(converter.collect(body.paths))
         return jobs.start("convert", f"Converting {n} file{'s' if n != 1 else ''}",
                           lambda j: asyncio.to_thread(converter.convert, j, body.paths, body.next_to_originals, body.dest,
-                                                      body.photo_format, body.quality, body.video_preset)).to_dict()
+                                                      body.photo_format, body.quality, body.video_preset),
+                          threaded=True).to_dict()
 
     # ---------------- jobs
     @app.get("/api/jobs")
@@ -572,6 +583,10 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
 
     @app.post("/api/jobs/{job_id}/cancel")
     async def cancel_job(job_id: str):
+        job = jobs.get(job_id)
+        if job and job.status == "running" and not job.cancellable:
+            raise UserFacingError("This step can't be stopped: stopping now could leave the phone half-restored. "
+                                  "Keep both devices connected and unlocked until it finishes.")
         return {"cancelled": jobs.cancel(job_id)}
 
     # ---------------- Mac helpers
@@ -585,8 +600,13 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     async def delete_backup(body: PathBody):
         folder = backups.known_backup_folder(body.path)
         udid = (backups.read_backup(folder, "") or {}).get("udid")
-        if udid and (jobs.running("backup", udid) or jobs.running("transfer", udid)):
+        if udid and jobs.running("backup", udid):
             raise UserFacingError("This iPhone is being backed up right now. Wait until it finishes.")
+        if jobs.busy(("transfer",)):  # a transfer reads both phones' backups, and restores from one of them
+            raise UserFacingError("A transfer is running and may need this backup. Wait until it finishes.")
+        views = set(sessions.ids_for(folder))
+        if any(j.target in views for j in jobs.busy(("messages", "export-data"))):
+            raise UserFacingError("An export from this backup is running. Wait until it finishes, or stop it first.")
         closed = sessions.close_for(folder)  # its Messages / data views hold files open
         return {**await asyncio.to_thread(backups.move_to_trash, folder), "closed": closed}
 

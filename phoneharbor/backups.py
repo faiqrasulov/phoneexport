@@ -282,6 +282,7 @@ async def run_restore(job: Job, devices, target_udid: str, backup_root: Path, so
     from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
 
     lo, hi = span
+    job.cancellable = False  # stopping halfway would leave the phone half-restored: no Stop from here on
     ld = await devices.paired_lockdown(target_udid)
     async with Mobilebackup2Service(ld) as mb:
         job.update(progress=lo, detail=f"{label}… keep both phones connected and unlocked.")

@@ -704,7 +704,7 @@ async def list_music(manager: "DeviceManager", udid: str) -> list[dict[str, Any]
 def _music_from_db(db_path: Path) -> list[dict[str, Any]]:
     import sqlite3
 
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    con = sqlite3.connect(system.ro_uri(db_path), uri=True)
     try:
         def cols(t: str) -> set[str]:
             return {r[1] for r in con.execute(f"PRAGMA table_info({t})")}

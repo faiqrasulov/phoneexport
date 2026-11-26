@@ -59,7 +59,7 @@ def view_file(s: DataSession, domain: str, rel: str) -> dict[str, Any]:
     size = path.stat().st_size
     base = {"domain": domain, "path": rel, "size": size, "name": Path(rel).name}
     if head.startswith(b"SQLite format 3"):
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        con = sqlite3.connect(system.ro_uri(path), uri=True)
         try:
             tables = []
             for (name,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"):
@@ -91,7 +91,7 @@ def view_file(s: DataSession, domain: str, rel: str) -> dict[str, Any]:
 
 def sqlite_rows(s: DataSession, domain: str, rel: str, table: str, offset: int = 0, limit: int = 100) -> dict[str, Any]:
     path = _extract_for_view(s, domain, rel)
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    con = sqlite3.connect(system.ro_uri(path), uri=True)
     try:
         names = {n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         if table not in names:  # only tables that exist; never free-form SQL
@@ -245,7 +245,7 @@ def recover_deleted(s: DataSession, source: str, min_len: int = 8) -> dict[str, 
 def _live_texts(path: Path, source: str) -> set[str]:
     """Text that still exists, so it is not reported as deleted."""
     out: set[str] = set()
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    con = sqlite3.connect(system.ro_uri(path), uri=True)
     try:
         if source == "messages" and _cols(con, "message"):
             out |= {t for (t,) in con.execute("SELECT text FROM message WHERE text IS NOT NULL")}
@@ -434,7 +434,7 @@ def app_chats(s: DataSession, app: str) -> list[dict[str, Any]]:
         raise UserFacingError("Unknown app.")
     chats = []
     for idx, (domain, rel, path) in enumerate(_app_sqlite_files(s, app)):
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        con = sqlite3.connect(system.ro_uri(path), uri=True)
         try:
             for spec in _chat_tables(con):
                 t, tx, tm = spec["table"], spec["text"], spec["time"]
@@ -465,7 +465,7 @@ def app_messages(s: DataSession, app: str, key: str, limit: Optional[int] = None
         _, _, path = files[int(idx_s)]
     except (ValueError, IndexError):
         raise UserFacingError("That conversation is no longer available. Open the backup again.") from None
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    con = sqlite3.connect(system.ro_uri(path), uri=True)
     try:
         spec = next((x for x in _chat_tables(con) if x["table"] == table), None)
         if not spec:

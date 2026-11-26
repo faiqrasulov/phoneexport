@@ -107,6 +107,12 @@ def open_apple_devices_store() -> None:
     os.startfile(APPLE_DEVICES_STORE)  # noqa: S606 - the Microsoft Store page; the user installs it there
 
 
+# ---------------------------------------------------------------- databases
+def ro_uri(path) -> str:
+    """SQLite read-only address for a file. Built with as_uri() so a folder name with #, ? or % still opens."""
+    return Path(path).resolve().as_uri() + "?mode=ro"
+
+
 # ---------------------------------------------------------------- copying
 def clone_or_copy(src: Path, dst: Path) -> None:
     """Copy one file. On a Mac's APFS disk this is an instant clone that takes no extra space."""

@@ -13,6 +13,11 @@ from .errors import friendly_error
 log = logging.getLogger(__name__)
 
 
+class JobStopped(BaseException):
+    """Raised inside a job's own work (also in a worker thread) at its next progress update after Stop.
+    A BaseException, so the many `except Exception` blocks in the work do not swallow it."""
+
+
 @dataclass
 class Job:
     id: str
@@ -27,8 +32,14 @@ class Job:
     started: float = field(default_factory=time.time)
     finished: Optional[float] = None
     task: Optional[asyncio.Task] = field(default=None, repr=False)
+    # False while stopping would do harm (a restore onto a phone): the window hides Stop and the server refuses it
+    cancellable: bool = True
+    stop_requested: bool = False
+    threaded: bool = False  # the work runs in a worker thread (exports, conversions): cancelling the task would not stop it
 
     def update(self, progress: Optional[float] = None, detail: Optional[str] = None) -> None:
+        if self.stop_requested and self.cancellable:
+            raise JobStopped()
         if progress is not None:
             self.progress = max(0.0, min(100.0, float(progress)))
         if detail is not None:
@@ -47,6 +58,7 @@ class Job:
             "error": self.error,
             "started": self.started,
             "finished": self.finished,
+            "cancellable": self.cancellable,
         }
 
 
@@ -60,8 +72,10 @@ class Jobs:
         title: str,
         work: Callable[[Job], Awaitable[Optional[dict[str, Any]]]],
         target: str = "",
+        threaded: bool = False,
+        cancellable: bool = True,
     ) -> Job:
-        job = Job(id=uuid.uuid4().hex[:12], kind=kind, title=title, target=target)
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, title=title, target=target, threaded=threaded, cancellable=cancellable)
 
         async def runner() -> None:
             try:
@@ -69,7 +83,7 @@ class Jobs:
                 job.result = result or {}
                 job.status = "done"
                 job.progress = 100.0
-            except asyncio.CancelledError:
+            except (asyncio.CancelledError, JobStopped):
                 job.status = "cancelled"
                 job.detail = "Stopped."
             except Exception as exc:  # noqa: BLE001 - every failure must reach the UI
@@ -96,9 +110,18 @@ class Jobs:
         jobs = sorted(self._jobs.values(), key=lambda j: j.started, reverse=True)[:limit]
         return [j.to_dict() for j in jobs]
 
+    def busy(self, kinds: tuple = ("backup", "transfer")) -> list[Job]:
+        """Running jobs of these kinds."""
+        return [j for j in self._jobs.values() if j.kind in kinds and j.status == "running"]
+
     def cancel(self, job_id: str) -> bool:
+        """Ask a job to stop. Work that runs in a thread stops at its next progress update (JobStopped), so the
+        job shows "Stopping…" until it has really stopped. Refused while the job is not cancellable."""
         job = self._jobs.get(job_id)
-        if job and job.task and job.status == "running":
+        if not (job and job.task and job.status == "running") or not job.cancellable:
+            return False
+        job.stop_requested = True
+        job.detail = "Stopping…"
+        if not job.threaded:
             job.task.cancel()
-            return True
-        return False
+        return True
