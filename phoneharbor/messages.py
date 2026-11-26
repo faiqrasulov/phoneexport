@@ -146,7 +146,9 @@ class BackupReader:
             ).fetchone()
         return row[0] if row else None
 
-    def extract(self, domain: str, relative_path: str, out: Path) -> bool:
+    def extract(self, domain: str, relative_path: str, out: Path, journal: bool = True) -> bool:
+        """Copy one file out of the backup. `journal`: fold a database's -wal into the copy (newest data); off for
+        raw saves and deleted-text recovery, which need the file exactly as it is."""
         fid = self.file_id(domain, relative_path)
         if not fid:
             return False
@@ -161,7 +163,7 @@ class BackupReader:
                 self._enc.extract_file(relative_path=relative_path, domain_like=domain, output_filename=str(out))
         else:
             shutil.copyfile(src, out)
-        if out.exists() and not relative_path.endswith(("-wal", "-shm")):
+        if journal and out.exists() and not relative_path.endswith(("-wal", "-shm")):
             self._with_journal(domain, relative_path, out)
         return out.exists()
 

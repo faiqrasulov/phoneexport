@@ -201,7 +201,12 @@ async def run_transfer(job: Job, devices, source: str, target: str, mode: str, p
     # froze the whole window. A leftover from a force-quit earlier is removed first.
     await asyncio.to_thread(shutil.rmtree, work_root, True)
     try:
-        await asyncio.to_thread(_clone_backup, root / target, work)
+        clone = asyncio.ensure_future(asyncio.to_thread(_clone_backup, root / target, work))
+        try:
+            await asyncio.shield(clone)
+        except asyncio.CancelledError:  # Stop: the copy thread can't be interrupted, so let it end before cleanup
+            await asyncio.gather(clone, return_exceptions=True)
+            raise
         merged = await asyncio.to_thread(merge_app_data, root / source, work, bundle)
         await backups.run_restore(job, devices, target, work_root, target, system=False, reinstall_apps=False,
                                   span=(65, 100), label=f"Moving {APP_LABELS[mode]} onto {t_name}")

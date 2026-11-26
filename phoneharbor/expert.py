@@ -227,7 +227,7 @@ def recover_deleted(s: DataSession, source: str, min_len: int = 8) -> dict[str, 
     path = None
     for domain, rel in candidates:
         target = s.workdir / "recover" / f"{source}.sqlite"
-        if s.reader.extract(domain, rel, target):
+        if s.reader.extract(domain, rel, target, journal=False):
             path = target
             break
     if path is None:
@@ -327,7 +327,7 @@ def save_app_data(s: DataSession, app: str, dest_root: Path) -> dict[str, Any]:
         for rel in rels:
             parts = [safe_name(p, 120) for p in Path(rel).parts if p not in ("..", ".", "/")]
             target = out.joinpath(safe_name(domain, 120), *parts)
-            if s.reader.extract(domain, rel, target):
+            if s.reader.extract(domain, rel, target, journal=False):
                 n += 1
     (out / "README.txt").write_text(
         f"Raw {app} data copied from an iPhone backup by PhoneHarbor.\n"

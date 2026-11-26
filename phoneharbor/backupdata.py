@@ -722,7 +722,7 @@ class DataSession:
         while target.exists():
             target = dest / f"{first.stem} ({i}){first.suffix}"
             i += 1
-        if not self.reader.extract(domain, rel, target):
+        if not self.reader.extract(domain, rel, target, journal=False):
             raise UserFacingError("That file could not be copied out of the backup.")
         return target
 

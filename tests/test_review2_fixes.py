@@ -87,6 +87,9 @@ class FakeAfc:
     async def isdir(self, p):
         return False
 
+    async def resolve_path(self, p):
+        return p
+
     async def stat(self, p):
         if p not in self.files:
             raise FileNotFoundError(p)
@@ -194,3 +197,31 @@ def test_journal_is_folded_in(home):
     assert [t for (t,) in ro.execute("SELECT text FROM message")] == ["old", "newest"]
     ro.close()
     assert not out.with_name("sms.db-wal").exists()
+
+
+def test_raw_saves_skip_the_journal(home):
+    """Recover and 'save raw' need the file as stored: no journal folded in."""
+    test_journal_is_folded_in(home)  # builds the backup with a journal
+    from phoneharbor.messages import BackupReader
+
+    reader = BackupReader(home / "backup", home / "reader-work")
+    raw = home / "raw-sms.db"
+    assert reader.extract("HomeDomain", "Library/SMS/sms.db", raw, journal=False)
+    reader.close()
+    ro = sqlite3.connect(f"file:{raw}?mode=ro&immutable=1", uri=True)
+    assert [t for (t,) in ro.execute("SELECT text FROM message")] == ["old"]  # exactly what the backup stored
+    ro.close()
+
+
+def test_a_dropped_phone_stops_a_music_copy(home):
+    from phoneharbor import device
+    from phoneharbor.errors import UserFacingError
+
+    class Dropping(Manager):
+        async def _afc_call(self, udid, fn):
+            raise UserFacingError(device.DROPPED)
+
+    items = [{"title": f"S{i}", "artist": "", "path": f"/s{i}.mp3"} for i in range(5)]
+    with pytest.raises(UserFacingError, match="dropped"):
+        asyncio.run(device.copy_media(Dropping(FakeAfc({})), J(), "U", items, home / "m2", "music"))
+    assert not any((home / "m2").iterdir())  # nothing half-copied left

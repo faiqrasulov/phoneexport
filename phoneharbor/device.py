@@ -663,6 +663,16 @@ def _mark_deleted(items: list[dict[str, Any]], trashed: Optional[set[str]]) -> N
             by_id[i["live_companion"]]["deleted"] = True
 
 
+def _keep_date(target: Path, st: dict) -> None:
+    """Give a copied file the phone's modified date (as copying used to)."""
+    ts = st.get("st_mtime") or st.get("st_birthtime")
+    try:
+        if ts is not None:
+            os.utime(target, (time.time(), ts.timestamp() if hasattr(ts, "timestamp") else float(ts)))
+    except (OSError, ValueError, OverflowError):
+        pass
+
+
 async def _read_exact(afc: AfcService, src: str, fh, size: int, on_bytes=None) -> None:
     """Copy exactly `size` bytes of a phone file into `fh`. A read that comes back short (the file changed, or the
     connection hiccuped) raises OSError, so it is retried or reported, never saved as a cut-off file that looks fine."""
@@ -836,13 +846,18 @@ async def copy_media(manager: "DeviceManager", job: Job, udid: str, items: list[
             if await afc.isdir(src):  # books are kept unpacked: zip them back into an .epub
                 await _zip_epub(afc, src, target)
             else:
-                size = int((await afc.stat(src))["st_size"])
+                real = await afc.resolve_path(src)  # a link would be sized by itself and cut short
+                st = await afc.stat(real)
                 with open(target, "wb") as fh:
-                    await _read_exact(afc, src, fh, size)
+                    await _read_exact(afc, real, fh, int(st["st_size"]))
+                _keep_date(target, st)
 
         try:
             await manager._afc_call(udid, pull)
             done += 1
+        except UserFacingError:  # the connection dropped: stop here and say so, the rest would fail too
+            target.unlink(missing_ok=True)
+            raise
         except Exception as exc:  # noqa: BLE001 - one missing song must not stop the rest
             target.unlink(missing_ok=True)
             failed.append({"name": it["title"], "reason": friendly_error(exc)[:160]})
@@ -919,9 +934,11 @@ async def save_app_file(manager: "DeviceManager", udid: str, bundle_id: str, pat
     try:
         if await svc.isdir(path):
             raise UserFacingError("Choose a file, not a folder.")
-        size = int((await svc.stat(path))["st_size"])
+        real = await svc.resolve_path(path)
+        st = await svc.stat(real)
         with open(target, "wb") as fh:
-            await _read_exact(svc, path, fh, size)
+            await _read_exact(svc, real, fh, int(st["st_size"]))
+        _keep_date(target, st)
     except BaseException:
         target.unlink(missing_ok=True)  # no empty or cut-off file left with a normal name
         raise

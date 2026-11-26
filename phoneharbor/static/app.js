@@ -72,8 +72,10 @@ const ready = () => device() && device().state === "ready";
 async function refreshDevices() {
   try {
     const data = await api("/api/devices");
+    const hadError = !!state.deviceError;
     state.deviceError = null;
-    if (state.needsApple !== !!data.needs_apple_devices) { state.needsApple = !!data.needs_apple_devices; render(); }
+    if (state.needsApple !== !!data.needs_apple_devices) { state.needsApple = !!data.needs_apple_devices; renderSide(); render(); }
+    else if (hadError) renderSide();
     const pageSig = (list) => JSON.stringify(list.map((d) => [d.udid, d.state]));
     const sideSig = (list) => JSON.stringify(list.map((d) => [d.udid, d.state, d.connection, d.name, d.message]));
     const beforePage = pageSig(state.devices), beforeSide = sideSig(state.devices), prevUdid = state.udid, prev = device();
@@ -153,8 +155,8 @@ function showDevices() {
     <div class="row" style="margin-top:12px"><button class="btn" data-action="devices-refresh">Look again</button><span class="spacer"></span><button class="btn primary" data-close>Done</button></div>`);
 }
 
-/* sizes in the unit people expect: 1.2 GB, 850 MB, 12 KB (never "0 GB") */
-function fmtBytes(n) {
+/* backup sizes in the unit people expect: 1.2 GB, 850 MB, 12 KB (never "0 GB") */
+function fmtSize(n) {
   if (n == null) return "–";
   if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e11 ? 0 : n >= 1e10 ? 1 : 2)} GB`;
   if (n >= 1e6) return `${Math.round(n / 1e6)} MB`;
@@ -343,7 +345,7 @@ async function renderBackups() {
   const rows = B.backups.map((b) => `<tr>
       <td><div class="row" style="flex-wrap:nowrap">${icon(b.source === "finder" ? "mac" : b.place && b.place !== "This " + PC ? "drive" : "backups", 34)}<div><b>${esc(b.name)}</b><div class="muted small">${esc(b.model)} · iOS ${esc(b.ios || "?")}${b.place ? " · " + esc(b.place) : ""}</div></div></div></td>
       <td>${esc(fmtDate(b.date))}<div class="muted small">${esc(ago(b.date))}</div></td>
-      <td class="num">${b.size_bytes != null ? esc(fmtBytes(b.size_bytes)) : "–"}</td>
+      <td class="num">${b.size_bytes != null ? esc(fmtSize(b.size_bytes)) : "–"}</td>
       <td>${b.encrypted == null ? "" : b.encrypted ? `<span class="badge">${icon("lock", 12)} Encrypted</span>` : '<span class="badge">Not encrypted</span>'} <span class="badge ${b.source === "phoneharbor" ? "brand" : ""}">${b.sample ? "Data only · can't restore" : b.source === "phoneharbor" ? "PhoneHarbor" : `Made by ${APPLE_APP}`}</span>${b.complete ? "" : ' <span class="badge" title="This backup was interrupted. Back up again to finish it.">Incomplete</span>'}</td>
       <td class="num nowrap"><button class="btn small primary" data-action="source-use" data-path="${esc(b.path)}" ${b.complete ? "" : 'disabled title="This backup was interrupted. Back up again to finish it."'}>Look inside</button>
         <button class="btn small" data-action="reveal" data-path="${esc(b.path)}">Show in ${FILES}</button>
@@ -537,7 +539,7 @@ function openingBox(kind) {
   if (err) {
     return `<div class="card">${err.needsPassword ? `${icon("lock", 28)} <b>This backup is encrypted.</b> <span class="muted">Type its backup password to look inside.</span>`
       : `<b>Couldn't open this backup.</b> <span class="muted">${esc(err.message)}</span>`}
-      <div class="row" style="margin-top:10px">${err.needsPassword || /password/i.test(err.message || "") ? '<button class="btn primary small" data-action="source-unlock">Enter password</button>' : ""}
+      <div class="row" style="margin-top:10px">${err.needsPassword || /password/i.test(err.message || "") ? '<button class="btn primary small" data-action="source-unlock">Enter password</button>' : '<button class="btn primary small" data-action="source-retry">Try again</button>'}
       <button class="btn small" data-action="source-change">Change backup</button></div></div>`;
   }
   return `<div class="card">${loading(state.source && state.source.encrypted ? "Opening the backup… Unlocking an encrypted backup can take up to a minute." : "Opening the backup…")}</div>`;
@@ -1121,7 +1123,7 @@ function onJobFinished(j) {
       if (state.page === page) render();
     } else {
       const info = (state.openJobs || {})[j.id] || { kind: "messages" };
-      if (!openStillWanted(info) && state.source && info.path) { (state.opening || {})[info.kind] = false; render(); return; }
+      if (j.status === "cancelled" || (!openStillWanted(info) && state.source && info.path)) { (state.opening || {})[info.kind] = false; if (j.status === "cancelled") (state.sourceError || (state.sourceError = {}))[info.kind] = { message: "Opening was stopped." }; render(); return; }
       sourceFailed(info.kind, j.error || "Couldn't open the backup.", false, info.password);
     }
     return;
@@ -1138,7 +1140,7 @@ function onJobFinished(j) {
       if (isDataPage()) render();
     } else {
       const info = (state.openJobs || {})[j.id] || { kind: "data" };
-      if (!openStillWanted(info) && state.source && info.path) { (state.opening || {}).data = false; render(); return; }
+      if (j.status === "cancelled" || (!openStillWanted(info) && state.source && info.path)) { (state.opening || {}).data = false; if (j.status === "cancelled") (state.sourceError || (state.sourceError = {})).data = { message: "Opening was stopped." }; render(); return; }
       sourceFailed("data", j.error || "Couldn't open the backup.", false, info.password);
     }
     return;
@@ -1152,7 +1154,7 @@ function onJobFinished(j) {
 function renderJobs() {
   const box = $("#jobs");
   for (const j of state.jobs.values()) {  // finished cards close by themselves after a while (failures stay)
-    if (j.status === "done" && !j.doneAt && !["backup", "transfer"].includes(j.kind)) {  // those stay: their result matters
+    if (j.status === "done" && !j.doneAt && !["backup", "transfer"].includes(j.kind) && !(j.result && j.result.failed && j.result.failed.length)) {  // those stay: their result matters
       j.doneAt = Date.now();
       const later = () => setTimeout(() => {
         const x = state.jobs.get(j.id); if (!x || x.status !== "done") return;
@@ -1379,7 +1381,7 @@ document.addEventListener("click", async (e) => {
       const b = (state.backups.backups || []).find((x) => x.path === btn.dataset.path);
       if (!b) return;
       showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("warning", 42)}<h2 style="margin:0">Delete this backup?</h2></div>
-        <p><b>${esc(b.name)}</b> · ${esc(fmtDate(b.date))}${b.size_bytes != null ? ` · ${esc(fmtBytes(b.size_bytes))}` : ""}${b.sample ? " · data only" : ""}</p>
+        <p><b>${esc(b.name)}</b> · ${esc(fmtDate(b.date))}${b.size_bytes != null ? ` · ${esc(fmtSize(b.size_bytes))}` : ""}${b.sample ? " · data only" : ""}</p>
         <ul class="small"><li>It moves to the <b>${BIN}</b>, so you can put it back until you empty the ${BIN}.</li>
         <li>The space comes back when you empty the ${BIN}.</li>
         ${b.complete && !b.sample ? "<li>Without it, this iPhone can't be restored from this backup. Nothing on the iPhone itself changes.</li>" : "<li>Nothing on the iPhone changes.</li>"}
@@ -1439,6 +1441,7 @@ document.addEventListener("click", async (e) => {
     else if (act === "source-change") { if (!state.backups) state.backups = await api("/api/backups"); showSourcePicker(); }
     else if (act === "source-use") { const b = ((state.backups || {}).backups || []).find((x) => x.path === btn.dataset.path); hideModal(); if (b) useSource(srcFrom(b), isDataPage() || isChatPage() ? null : "data"); }
     else if (act === "source-unlock") { askSourcePassword(KIND_OF[state.page]); }
+    else if (act === "source-retry") { delete (state.sourceError || {})[KIND_OF[state.page]]; render(); }
     else if (act === "wa-switch") { const W = chatSlot("whatsapp"); W.wantSource = waWanted() === "whatsapp_business" ? "whatsapp" : "whatsapp_business"; (state.opening || {}).whatsapp = false; closeQuietly("messages", W.session, null); Object.assign(W, { session: null, chats: [], chatId: null, preview: null, checked: new Set() }); delete (state.sourceError || {}).whatsapp; render(); }
     else if (act === "open-data") { const b = ((state.backups || {}).backups || []).find((x) => x.path === btn.dataset.path); if (b) useSource(srcFrom(b), "data"); }
     else if (act === "contacts-export") { watchJob(await post(`/api/data/${state.data.session}/export`, { kinds: ["contacts"], dest: state.data.dest, include_chats: false, make_pdf: false })); }
