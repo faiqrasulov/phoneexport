@@ -5,8 +5,15 @@ pywebview==6.2.1              # the app window (Cocoa/WebKit on macOS, WebView2 
 fastapi                       # local server (also pulled in by pymobiledevice3)
 uvicorn
 pyobjc-framework-Quartz; sys_platform == "darwin"   # PDF making on macOS
-Pillow                        # app icon drawing (tools/build_app.py)
+Pillow                        # app icon drawing (tools/build_app.py); photo conversion on Windows
+
+# Windows only: what macOS's own tools (sips, afconvert, avconvert, diskutil, the Trash) do on a Mac
+pillow-heif; sys_platform == "win32"   # HEIC photos
+av; sys_platform == "win32"            # sound and video conversion (ffmpeg's libraries, inside Python)
+psutil; sys_platform == "win32"        # external drives
+send2trash; sys_platform == "win32"    # deleting a backup to the Recycle Bin
 
 # development and packaging
 pytest
+numpy; sys_platform == "win32"         # makes sample videos in tests/test_windows_media.py
 pyinstaller>=6.11

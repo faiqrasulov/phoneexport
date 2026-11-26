@@ -1,9 +1,12 @@
 # PhoneHarbor
 
-A private iPhone manager for macOS: back up, copy photos, see apps, and export Messages and
-WhatsApp chats. Everything stays on this Mac; nothing is sent anywhere.
+A private iPhone manager for macOS and Windows: back up, copy photos, see apps, and export Messages and
+WhatsApp chats. Everything stays on this computer; nothing is sent anywhere.
 
-Open **/Applications/PhoneHarbor.app**, plug in the iPhone, unlock it, tap **Trust**.
+Mac: open **/Applications/PhoneHarbor.app**, plug in the iPhone, unlock it, tap **Trust**.
+Windows: install Apple's free **Apple Devices** app (Microsoft Store) or iTunes once, then open
+**PhoneHarbor.exe**, plug in the iPhone, unlock it, tap **Trust**. Without Apple Devices, PhoneHarbor's first
+screen says so and opens the Store page.
 
 ## What it does now
 
@@ -44,7 +47,19 @@ python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt   # first 
 The packaged app is signed ad hoc, not with an Apple Developer ID. On another Mac the first launch is
 blocked once: open System Settings › Privacy & Security and click **Open Anyway**.
 
-Windows: not supported yet. See HANDOFF.md for what is Mac-only and how a Windows version would work.
+### Windows
+
+```powershell
+py -3.13 -m venv .venv; .venv\Scripts\pip install -r requirements.txt   # first time
+.venv\Scripts\python -m phoneharbor            # app window (WebView2)
+.venv\Scripts\python -m phoneharbor --demo     # sample iPhone + sample backup, no phone needed
+.venv\Scripts\python -m pytest -q tests        # tests
+.venv\Scripts\python tools\package_windows.py  # standalone dist\PhoneHarbor\PhoneHarbor.exe + dist\PhoneHarbor-windows.zip
+```
+
+The .exe is not code-signed: Windows SmartScreen asks once (**More info › Run anyway**). Company PCs that only
+allow approved programs block it; run it from the project with Python there. PDFs are made with Microsoft Edge,
+which is part of Windows.
 
 ## Command line
 
@@ -60,14 +75,16 @@ Run `bin/phoneharbor --help` for every command. Encrypted backups read the passw
 
 ## How it works
 
-- `phoneharbor/device.py`: talks to the iPhone through macOS's `usbmuxd` using
+- `phoneharbor/system.py`: everything that differs between macOS and Windows (folders, drives, Trash/Recycle Bin,
+  Finder/File Explorer, photo, sound and video conversion).
+- `phoneharbor/device.py`: talks to the iPhone through Apple's `usbmuxd` (built into macOS; Apple Devices or iTunes on Windows) using
   [pymobiledevice3](https://github.com/doronz88/pymobiledevice3): pairing, device facts, battery
   (`diagnostics_relay`), apps (`installation_proxy`, `springboardservices`), photos (AFC).
 - `phoneharbor/backups.py`: `mobilebackup2` backups, backup places (this Mac or external drives), space check, the backup list.
 - `phoneharbor/backupdata.py`: contacts, calls, notes, voicemail, memos, calendar, Safari readers; Expert mode; Export everything.
 - `phoneharbor/settings.py`: remembered settings (backup place).
 - `phoneharbor/expert.py`: file viewer, deleted-text recovery, other chat apps.
-- `phoneharbor/pdf.py`: HTML → A4 PDF through macOS WebKit (separate process).
+- `phoneharbor/pdf.py`: HTML → A4 PDF through macOS WebKit (separate process), or Microsoft Edge on Windows.
 - `phoneharbor/cli.py`: the command-line tool.
 - `phoneharbor/transfer.py`: phone-to-phone transfer (checks, WhatsApp merge, restore).
 - `phoneharbor/converter.py`: photo and video converter.
@@ -75,8 +92,9 @@ Run `bin/phoneharbor --help` for every command. Encrypted backups read the passw
   (`iphone_backup_decrypt`), and the Messages and WhatsApp readers/exporters.
 - `phoneharbor/server.py`: local API on `127.0.0.1` only; every call needs a secret that changes each launch,
   and other host names are refused.
-- `phoneharbor/static/`: the interface (plain HTML/CSS/JS) shown in a native WebKit window (pywebview); `icons.js` is PhoneHarbor's own icon set.
-- Logs: `~/Library/Logs/PhoneHarbor.log`.
+- `phoneharbor/static/`: the interface (plain HTML/CSS/JS) shown in a native window (pywebview: WebKit on a Mac,
+  WebView2 on Windows); `icons.js` is PhoneHarbor's own icon set.
+- Logs: `~/Library/Logs/PhoneHarbor.log` (Mac), `%LOCALAPPDATA%\PhoneHarbor\PhoneHarbor.log` (Windows).
 
 ## Licence note
 
