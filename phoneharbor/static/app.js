@@ -95,17 +95,47 @@ function renderSide() {
   const card = $("#device-card");
   if (!d) {
     const hint = state.needsApple ? "Install Apple Devices first." : state.deviceError || "Connect it with a cable.";
-    card.innerHTML = `<div class="dc">${deviceArt("", true, 30)}<div><div class="dname">No iPhone connected</div><div class="dmeta">${esc(hint)}</div></div></div>`;
+    card.innerHTML = `<div class="dc">${deviceArt("", true, 30)}<div><div class="dname">No iPhone connected</div><div class="dmeta">${esc(hint)}</div></div></div>` + devicesButton();
   } else {
     const dot = d.state === "ready" ? "good" : d.state === "needs_trust" ? "watch" : "bad";
     const status = (d.state === "ready" ? `${esc(d.model || "")} · iOS ${esc(d.ios || "?")}` : d.state === "needs_trust" ? "Waiting for Trust" : esc(d.message || "Problem connecting"))
       + (onWifi(d) ? ' <span class="wifi-tag" title="Connected over Wi-Fi: slower, and the connection can drop. Plug in the cable for backups and copying.">Wi-Fi</span>' : "");
     card.innerHTML = `<div class="dc">${deviceArt("", d.state !== "ready", 30, wallFor(d))}<div><div class="dname"><span class="dot ${dot}"></span>${esc(d.name || "iPhone")}</div><div class="dmeta">${status}</div></div></div>` +
       (state.devices.length > 1 ? `<select id="pick" class="search" style="margin-top:8px;min-width:0;width:100%">${state.devices.map((x) => `<option value="${esc(x.udid)}"${x.udid === state.udid ? " selected" : ""}>${esc(x.name || x.udid)}</option>`).join("")}</select>` : "");
+    card.insertAdjacentHTML("beforeend", devicesButton());
     const pick = $("#pick");
-    if (pick) pick.onchange = () => { state.udid = pick.value; state.info = state.photos = state.apps = null; renderSide(); render(); };
+    if (pick) pick.onchange = () => switchDevice(pick.value);
   }
   $("#demo-badge").hidden = !DEMO;
+}
+
+/* ---------------- all devices: switch between them, and how to add another iPhone or iPad ---------------- */
+function devicesButton() {
+  const n = (state.devices || []).length;
+  return `<button class="btn link small devices-btn" data-action="devices">${icon("transfer", 16)} ${n > 1 ? `${n} devices · ` : ""}Add a phone or iPad</button>`;
+}
+function switchDevice(udid) {
+  if (!udid || udid === state.udid) return;
+  state.udid = udid; state.info = state.photos = state.apps = null; state.storage = null;
+  renderSide(); render();
+}
+const connectionName = (x) => (onWifi(x) ? "Wi-Fi" : /usb/i.test(String(x.connection || "")) ? "Cable" : "");
+function showDevices() {
+  const list = state.devices || [];
+  const rows = list.map((x) => {
+    const st = x.state === "ready" ? `${esc(x.model || "")} · iOS ${esc(x.ios || "?")}` : x.state === "needs_trust" ? "Waiting for Trust on the device" : esc(x.message || "Problem connecting");
+    const via = connectionName(x);
+    return `<div class="dev-row${x.udid === state.udid ? " current" : ""}">${deviceArt("", x.state !== "ready", 26, wallFor(x))}
+      <div><b>${esc(x.name || "iPhone")}</b>${via ? ` <span class="${via === "Wi-Fi" ? "wifi-tag" : "cable-tag"}">${via}</span>` : ""}<div class="muted small">${st}</div></div>
+      <span class="spacer"></span>${x.udid === state.udid ? '<span class="badge">Showing</span>' : `<button class="btn small" data-action="devices-show" data-udid="${esc(x.udid)}">Show</button>`}</div>`;
+  }).join("");
+  showModal(`<h2 style="margin-top:0">Devices</h2>
+    <p class="muted small">${list.length ? `PhoneHarbor can reach ${list.length === 1 ? "this device" : `these ${list.length} devices`} right now.` : "PhoneHarbor can't reach any iPhone or iPad right now."}</p>
+    <div class="dev-list">${rows}</div>
+    <h3 style="margin:18px 0 6px">Add another iPhone or iPad</h3>
+    <div class="steps small">1. Plug it into this ${PC} with a cable and unlock it.<br>2. Tap <b>Trust</b> on it and enter its passcode. It appears in the list above.<br>3. Click <b>Show</b>, then turn on <b>Connect over Wi-Fi</b> on its Overview.<br>4. Unplug it: from now on it shows up here whenever it's on the same Wi-Fi as this ${PC} and awake.</div>
+    <p class="muted small">iPhones and iPads only talk to computers they trust, and only by cable or Wi-Fi (not Bluetooth). Android phones aren't supported.</p>
+    <div class="row" style="margin-top:12px"><button class="btn" data-action="devices-refresh">Look again</button><span class="spacer"></span><button class="btn primary" data-close>Done</button></div>`);
 }
 
 /* sizes in the unit people expect: 1.2 GB, 850 MB, 12 KB (never "0 GB") */
@@ -1120,6 +1150,9 @@ document.addEventListener("click", async (e) => {
     else if (act === "retry") { state.infoError = state.photosError = state.appsError = null; await refreshDevices(); render(); }
     else if (act === "refresh-info") { state.info = null; state.storage = null; renderOverview(); }
     else if (act === "backup") { await startBackup(false); }
+    else if (act === "devices") { showDevices(); }
+    else if (act === "devices-show") { hideModal(); switchDevice(btn.dataset.udid); }
+    else if (act === "devices-refresh") { await refreshDevices(); showDevices(); }
     else if (act === "wifi-toggle") {
       const want = !state.wifi[d.udid];
       if (!want && onWifi(d)) {
