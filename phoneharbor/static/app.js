@@ -42,7 +42,7 @@ const state = {
   chat: { messages: newChatSlot(), whatsapp: newChatSlot() },
   data: newDataSlot(),
   media: { tab: "music", music: null, books: null, sel: new Set(), for: null, error: null },
-  xfer: { mode: "whatsapp", from: null, to: null, check: null, checking: false },
+  xfer: { tile: "whatsapp", mode: "whatsapp", from: null, to: null, check: null, checking: false },
   conv: { paths: [], info: null, nextTo: false, dest: null, photo: "jpeg", video: "1080p" },
   opts: { convertHeic: false, includeLive: true },
   jobs: new Map(),
@@ -899,36 +899,76 @@ function savedToast(title, path) {
 }
 
 /* ---- phone-to-phone transfer ---- */
-const XFER_MODES = [
-  ["whatsapp", "whatsapp", "WhatsApp", "Chats, photos and voice notes. Everything else on the receiving iPhone stays as it is."],
-  ["whatsapp_business", "whatsapp", "WhatsApp Business", "Same, for the WhatsApp Business app."],
-  ["app", "chatapps", "Another app", "Viber, WeChat, LINE, Kik and more: that app's data only. Everything else stays as it is."],
-  ["everything", "transfer", "Everything", "Make the receiving device a copy of the sending one: apps, photos, messages, settings."],
+/* What to move: one tile per chat app (the way people look for it), "Other app" for the rest, and Everything.
+   mode = what the server does; bundle = the app for app tiles. */
+const XFER_TILES = [
+  { k: "whatsapp", mode: "whatsapp", bundle: "net.whatsapp.WhatsApp", ic: "whatsapp", t: "WhatsApp", sub: "Chats, photos and voice notes" },
+  { k: "whatsapp_business", mode: "whatsapp_business", bundle: "net.whatsapp.WhatsAppSMB", ic: "whatsapp", t: "WhatsApp Business", sub: "The business app's chats" },
+  { k: "viber", mode: "app", bundle: "com.viber", ic: "viber", t: "Viber", sub: "Chats, photos and stickers" },
+  { k: "wechat", mode: "app", bundle: "com.tencent.xin", ic: "wechat", t: "WeChat", sub: "Chats, photos and voice" },
+  { k: "line", mode: "app", bundle: "jp.naver.line", ic: "line", t: "LINE", sub: "Chats, photos and stickers" },
+  { k: "kik", mode: "app", bundle: "com.kik.chat", ic: "kik", t: "Kik", sub: "Chats and photos" },
+  { k: "other", mode: "app", bundle: null, ic: "apps", t: "Other app", sub: "Tango and any other app" },
+  { k: "everything", mode: "everything", bundle: null, ic: "transfer", t: "Everything", sub: "Apps, photos, messages, settings" },
 ];
+const TILE_BUNDLES = new Set(XFER_TILES.filter((x) => x.bundle).map((x) => x.bundle));
+const xferTile = (X) => XFER_TILES.find((x) => x.k === X.tile) || XFER_TILES[0];
 /* a check belongs to exactly what was checked: change the app, a device or the mode and it no longer counts */
 const xferKey = (X) => `${X.mode}|${X.from}|${X.to}|${X.mode === "app" ? X.app : ""}`;
-const xferLabel = (X) => (X.mode === "app" ? ((X.apps || []).find((a) => a.bundle === X.app) || {}).name || "the app" : (XFER_MODES.find((m) => m[0] === X.mode) || [])[2]);
-/* the app picker for "Another app": chat apps first, with how much data each has and whether the other phone has it */
-function xferAppPicker(X, from, to) {
-  if (!from) return "";
-  const key = `${X.from}|${X.to}`;
-  if (X.appsFor !== key) {
-    X.appsFor = key; X.apps = null;
-    api(`/api/transfer/apps?source=${encodeURIComponent(X.from)}&target=${encodeURIComponent(X.to || "")}`)
-      .then((r) => { if (state.xfer.appsFor !== key) return; X.apps = r.apps; X.appsError = null;
-        if (!X.apps.some((a) => a.bundle === X.app)) X.app = (X.apps.find((a) => a.chat && a.on_target && !a.note) || X.apps.find((a) => !a.note) || {}).bundle || null;
-        if (state.page === "transfer") renderTransfer(); })
-      .catch((e) => { if (state.xfer.appsFor !== key) return; X.apps = []; X.appsError = e.message; if (state.page === "transfer") renderTransfer(); });
+const xferLabel = (X) => {
+  const tl = xferTile(X);
+  return tl.k === "other" ? ((X.apps || []).find((a) => a.bundle === X.app) || {}).name || "the app" : tl.t;
+};
+const otherApps = (X) => (X.apps || []).filter((a) => !TILE_BUNDLES.has(a.bundle));
+/* "Other app": keep the app chosen before, else the first one that can move (chat apps first) */
+function pickOtherApp(X) {
+  const list = otherApps(X);
+  if (list.some((a) => a.bundle === X.app)) return;
+  const keep = X.otherApp && list.some((a) => a.bundle === X.otherApp) ? X.otherApp : null;
+  X.app = keep || (list.find((a) => a.chat && a.on_target !== false && !a.note) || {}).bundle || null;  // else "Choose an app"
+}
+/* the sending phone's apps (sizes, and whether the receiving one has them): for the tiles and the "Other app" list */
+function xferLoadApps(X, to) {
+  const key = `${X.from}|${X.to}|${to && to.state === "ready" ? 1 : 0}`;  // read again once the receiving one trusts this computer
+  if (!X.from || X.appsFor === key) return;
+  X.appsFor = key; X.apps = null; X.appsError = null;
+  api(`/api/transfer/apps?source=${encodeURIComponent(X.from)}&target=${encodeURIComponent(X.to || "")}`)
+    .then((r) => { if (state.xfer.appsFor !== key) return; X.apps = r.apps; X.appsError = null;
+      if (X.tile === "other") pickOtherApp(X);
+      if (state.page === "transfer") renderTransfer(); })
+    .catch((e) => { if (state.xfer.appsFor !== key) return; X.apps = []; X.appsError = e.message; if (state.page === "transfer") renderTransfer(); });
+}
+function xferTileHtml(X, tl, from) {
+  const a = tl.bundle && X.apps ? X.apps.find((x) => x.bundle === tl.bundle) : null;
+  let sub = tl.sub, dim = false;
+  if (from && X.apps && !X.appsError) {
+    if (tl.bundle) { if (a) sub = a.data_bytes ? `${fmtBytes(a.data_bytes)} on ${from.name}` : `On ${from.name}`; else { sub = `Not on ${from.name}`; dim = true; } }
+    else if (tl.k === "other") { const n = otherApps(X).length; sub = n ? `${n} more app${n === 1 ? "" : "s"} on ${from.name}` : `No other apps on ${from.name}`; }
   }
+  // the app's real icon from the phone when it is there; PhoneHarbor's own drawing underneath (and when it isn't)
+  const pic = a && from ? `<img alt="" loading="lazy" src="${esc(authUrl(`/api/devices/${encodeURIComponent(from.udid)}/apps/${encodeURIComponent(a.bundle)}/icon`))}">` : "";
+  return `<button class="mode-opt${X.tile === tl.k ? " on" : ""}${dim ? " dim" : ""}" data-action="xfer-tile" data-tile="${tl.k}" aria-pressed="${X.tile === tl.k}">
+    <span class="tile-ico-wrap">${icon(tl.ic, 34)}${pic}</span><span><b>${esc(tl.t)}</b><span class="muted small">${esc(sub)}</span></span></button>`;
+}
+/* under the tiles: what the chosen tile does, or the app list for "Other app" */
+function xferDetail(X, from, to) {
+  const tl = xferTile(X);
+  const recv = to ? to.name : "the receiving iPhone";
+  if (tl.k === "everything") return `<p class="muted small xfer-note">${esc(recv)} becomes a copy of the sending device: what is on it now is replaced.</p>`;
+  if (tl.k !== "other") return `<p class="muted small xfer-note">Only ${esc(tl.t)} changes on ${esc(recv)}; everything else on it stays as it is.${tl.mode === "app" ? ` Install ${esc(tl.t)} there from the App Store first, but don't sign in yet.` : ""}</p>`;
+  if (!from) return `<div class="card app-pick muted">Connect the sending iPhone to see its apps.</div>`;
+  if (from.state !== "ready") return `<div class="card app-pick muted">Trust this ${PC} on ${esc(from.name)} first to see its apps.</div>`;
+  if (X.appsError) return `<div class="card app-pick"><div class="row"><span class="muted">${esc(X.appsError)}</span><span class="spacer"></span><button class="btn small" data-action="xfer-apps-retry">Try again</button></div></div>`;
   if (!X.apps) return `<div class="card app-pick">${loading(`Reading the apps on ${from.name}… this can take a minute.`)}</div>`;
-  if (!X.apps.length) return `<div class="card app-pick"><div class="row"><span class="muted">${esc(X.appsError || `No apps found on ${from.name}.`)}</span><span class="spacer"></span><button class="btn small" data-action="xfer-apps-retry">Try again</button></div></div>`;
-  const movable = X.apps.some((a) => !a.note);
-  const opt = (a) => `<option value="${esc(a.bundle)}"${a.bundle === X.app ? " selected" : ""}>${esc(a.name)} · ${esc(fmtBytes(a.data_bytes))}${a.note ? ` · ${esc(a.note)}` : !a.on_target && to ? ` · not on ${esc(to.name)} yet` : ""}</option>`;
-  const chats = X.apps.filter((a) => a.chat), others = X.apps.filter((a) => !a.chat);
+  const list = otherApps(X);
+  if (!list.length) return `<div class="card app-pick muted">No other apps on ${esc(from.name)}.</div>`;
+  const movable = list.some((a) => !a.note);
+  const opt = (a) => `<option value="${esc(a.bundle)}"${a.bundle === X.app ? " selected" : ""}>${esc(a.name)} · ${esc(fmtBytes(a.data_bytes))}${a.note ? ` · ${esc(a.note)}` : a.on_target === false && to ? ` · not on ${esc(to.name)} yet` : ""}</option>`;
+  const chats = list.filter((a) => a.chat), others = list.filter((a) => !a.chat);
   return `<div class="card app-pick"><label class="small muted" for="xapp">App to move</label>
     <select id="xapp" class="search" data-xapp="1">${X.app ? "" : '<option value="" selected disabled>Choose an app</option>'}${chats.length ? `<optgroup label="Chat apps">${chats.map(opt).join("")}</optgroup>` : ""}${others.length ? `<optgroup label="Other apps">${others.map(opt).join("")}</optgroup>` : ""}</select>
-    ${movable ? "" : `<p class="warn small" style="margin:8px 0 0">None of the apps on ${esc(from.name)} can be moved this way.</p>`}
-    <p class="muted small" style="margin:8px 0 0">Install the app on ${esc(to ? to.name : "the receiving device")} first, but don't sign in yet. Telegram needs no moving (its chats are online); Signal can only be moved with Signal's own transfer.</p></div>`;
+    ${movable ? "" : `<p class="warn small" style="margin:8px 0 0">None of these apps can be moved this way.</p>`}
+    <p class="muted small" style="margin:8px 0 0">Only that app changes on ${esc(recv)}. Install it there first, but don't sign in yet. Telegram needs no moving (its chats are online); Signal can only be moved with Signal's own transfer.</p></div>`;
 }
 function deviceTile(d, role) {
   if (!d) return `<div class="dev-tile empty-tile">${deviceArt("", true, 46)}<div><b>${role}</b><div class="muted small">Connect a device</div></div></div>`;
@@ -943,7 +983,9 @@ async function renderTransfer() {
   const from = devs.find((d) => d.udid === X.from), to = devs.find((d) => d.udid === X.to);
   if (X.check && X.checkKey !== xferKey(X)) X.check = null;  // a device was unplugged, swapped or another app chosen
   const running = [...state.jobs.values()].find((j) => j.kind === "transfer" && j.status === "running");
-  const modes = XFER_MODES.map(([k, ic, t, sub]) => `<button class="mode-opt${X.mode === k ? " on" : ""}" data-action="xfer-mode" data-mode="${k}">${icon(ic, 40)}<span><b>${esc(t)}</b><span class="muted small">${esc(sub)}</span></span></button>`).join("");
+  if (from && from.state === "ready" && !running) xferLoadApps(X, to);
+  else if (!from || from.state !== "ready") { X.apps = null; X.appsFor = null; X.appsError = null; }
+  const tiles = XFER_TILES.map((tl) => xferTileHtml(X, tl, from)).join("");
   const pick = (role, cur) => devs.length > 2 ? `<select class="search" data-xpick="${role}" style="min-width:0;width:100%;margin-top:8px">${devs.map((d) => `<option value="${esc(d.udid)}"${d.udid === cur ? " selected" : ""}>${esc(d.name)}</option>`).join("")}</select>` : "";
   let checkHtml = "";
   if (X.checking) checkHtml = loading("Checking both devices…");
@@ -954,7 +996,7 @@ async function renderTransfer() {
   }
   main.innerHTML = pageHead("transfer", "Transfer", `Move WhatsApp, another app's data, or everything from one iPhone or iPad to another, with both connected to this ${PC}.`) +
     (devs.length < 2 ? `<div class="card loc" style="margin-bottom:14px">${deviceArt("", true, 40)}${deviceArt("", true, 40)}<div><b>Connect both devices</b><div class="muted small">Plug the sending and the receiving iPhone (or iPad) into this ${PC}, unlock both and tap Trust on each. ${devs.length} connected now.</div></div></div>` : "") +
-    `<h2 class="step-h"><span>1</span> What to move</h2><div class="mode-list">${modes}</div>${X.mode === "app" ? xferAppPicker(X, from, to) : ""}
+    `<h2 class="step-h"><span>1</span> What to move</h2><div class="mode-list tiles">${tiles}</div>${xferDetail(X, from, to)}
     <h2 class="step-h"><span>2</span> From and to</h2>
     <div class="xfer-row">${deviceTile(from, "From")}${pick("from", X.from)}<button class="btn swap" data-action="xfer-swap" title="Swap" ${devs.length < 2 ? "disabled" : ""}>⇄</button>${deviceTile(to, "To")}${pick("to", X.to)}</div>
     <h2 class="step-h"><span>3</span> Check, then start</h2>
@@ -974,9 +1016,9 @@ async function runXferCheck() {
 }
 function confirmXfer() {
   const X = state.xfer; const c = X.check; const t = c.target; const s = c.source;
-  const everything = X.mode === "everything";
-  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("warning", 42)}<h2 style="margin:0">${everything ? `Replace everything on ${esc(t.name)}?` : `Move ${esc(xferLabel(X))} to ${esc(t.name)}?`}</h2></div>
-    <p>${everything ? `All data on <b>${esc(t.name)}</b> is replaced by the data from <b>${esc(s.name)}</b>.` : `What ${esc(xferLabel(X))} has on <b>${esc(t.name)}</b> is replaced by what it has on <b>${esc(s.name)}</b>. Everything else on ${esc(t.name)} stays as it is.`}
+  const everything = X.mode === "everything"; const lbl = (c.app && c.app.name) || xferLabel(X);
+  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("warning", 42)}<h2 style="margin:0">${everything ? `Replace everything on ${esc(t.name)}?` : `Move ${esc(lbl)} to ${esc(t.name)}?`}</h2></div>
+    <p>${everything ? `All data on <b>${esc(t.name)}</b> is replaced by the data from <b>${esc(s.name)}</b>.` : `What ${esc(lbl)} has on <b>${esc(t.name)}</b> is replaced by what it has on <b>${esc(s.name)}</b>. Everything else on ${esc(t.name)} stays as it is.`}
       A safety backup of ${esc(t.name)} is made first. ${esc(t.name)} restarts at the end.</p>
     <form id="xform">${everything && s.encrypted ? `<label class="small muted">Backup password of ${esc(s.name)}</label><input type="password" id="xpw" autocomplete="off">` : ""}
       <label class="small muted">Type <b>${esc(t.name)}</b> to confirm</label><input id="xname" autocomplete="off" placeholder="${esc(t.name)}">
@@ -1459,7 +1501,12 @@ document.addEventListener("click", async (e) => {
     else if (act === "media-dest") { const r = await post("/api/choose-folder"); if (r.path) { state.media.dest = r.path; renderMedia(); } }
     else if (act === "media-all") { const M = state.media; (M[M.tab === "music" ? "music" : "books"] || []).forEach((i) => M.sel.add(i.id)); renderMedia(); }
     else if (act === "media-copy") { const M = state.media; const items = M[M.tab === "music" ? "music" : "books"]; watchJob(await post(`/api/devices/${encodeURIComponent(d.udid)}/media/copy`, { kind: M.tab === "music" ? "music" : "book", dest: M.dest || null, ids: items.filter((i) => M.sel.has(i.id)).map((i) => i.id) })); renderMedia(); }
-    else if (act === "xfer-mode") { state.xfer.mode = btn.dataset.mode; state.xfer.check = null; renderTransfer(); }
+    else if (act === "xfer-tile") {
+      const X = state.xfer; const tl = XFER_TILES.find((x) => x.k === btn.dataset.tile) || XFER_TILES[0];
+      X.tile = tl.k; X.mode = tl.mode; X.check = null;
+      if (tl.mode === "app") { if (tl.bundle) X.app = tl.bundle; else { X.app = null; pickOtherApp(X); } }
+      renderTransfer();
+    }
     else if (act === "xfer-apps-retry") { const X = state.xfer; X.appsFor = null; X.apps = null; X.appsError = null; renderTransfer(); }
     else if (act === "xfer-swap") { const X = state.xfer; [X.from, X.to] = [X.to, X.from]; X.check = null; renderTransfer(); }
     else if (act === "xfer-check") { await runXferCheck(); }
@@ -1530,7 +1577,7 @@ document.addEventListener("change", (e) => {
   const o = e.target.closest("[data-opt]"); if (o) state.opts[o.dataset.opt] = o.checked;
   const m = e.target.closest("[data-mopt]"); if (m && isChatPage()) chatSlot()[m.dataset.mopt] = m.checked;
   const xp = e.target.closest("[data-xpick]"); if (xp) { state.xfer[xp.dataset.xpick] = xp.value; state.xfer.check = null; renderTransfer(); }
-  const xa = e.target.closest("[data-xapp]"); if (xa) { state.xfer.app = xa.value; state.xfer.check = null; renderTransfer(); }
+  const xa = e.target.closest("[data-xapp]"); if (xa) { state.xfer.app = state.xfer.otherApp = xa.value; state.xfer.check = null; renderTransfer(); }
   const vopt = e.target.closest("[data-vopt]"); if (vopt && state.data.appView) state.data.appView[vopt.dataset.vopt] = vopt.checked;
   const copt = e.target.closest("[data-copt]"); if (copt) { state.conv[copt.dataset.copt] = copt.checked; renderConvert(); }
   const dopt = e.target.closest("[data-dopt]"); if (dopt) { state.data[dopt.dataset.dopt] = dopt.checked; if (isDataPage()) renderData(); }

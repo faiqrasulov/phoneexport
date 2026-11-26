@@ -346,3 +346,28 @@ def test_demo_messenger_pro_moves_and_leaves_the_shared_part(env, monkeypatch):
     monkeypatch.setattr(transfer, "merge_app_data", spy)
     r = asyncio.run(d.demo_transfer(J(), demo.DEMO_UDID, demo.DEMO_UDID_2, "app", "", "com.example.messenger"))
     assert r["files"] >= 2 and "AppDomainGroup-group.com.example.family" not in seen["domains"]
+
+
+def test_app_list_works_before_the_new_phone_trusts_this_computer(env):
+    """The tiles show the sending phone's apps even when the receiving phone hasn't tapped Trust yet."""
+    import importlib
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from phoneharbor import server
+
+    importlib.reload(server)
+    _, _, demo, _, _ = env
+    with TestClient(server.create_app(demo=True, token="t"), base_url="http://127.0.0.1", raise_server_exceptions=False) as c:
+        h = {"X-PH-Token": "t"}
+        c.post(f"/api/devices/{demo.DEMO_UDID}/pair", headers=h, json={})  # only the sending phone trusts this computer
+        url = f"/api/transfer/apps?source={demo.DEMO_UDID}&target={demo.DEMO_UDID_2}"
+        for _ in range(20):
+            r = c.get(url, headers=h)
+            if r.status_code == 200:
+                break
+            time.sleep(0.5)
+        assert r.status_code == 200, r.text
+        apps = {a["bundle"]: a for a in r.json()["apps"]}
+        assert apps["com.viber"]["on_target"] is None and "net.whatsapp.WhatsApp" in apps  # unknown, not "missing"

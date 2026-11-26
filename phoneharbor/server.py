@@ -622,11 +622,16 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         """Apps that could be moved, chat apps first: name, data size, whether the receiving device has it too."""
         chat = {b: name for name, ids in expert.CHAT_APPS.items() for b in ids if not b.startswith("group.")}
         s_apps = await devices.apps(source)
-        t_apps = {a["bundle_id"] for a in await devices.apps(target)} if target else set()
+        t_apps = None  # unknown until the receiving device trusts this computer: then the list still shows
+        if target:
+            try:
+                t_apps = {a["bundle_id"] for a in await devices.apps(target)}
+            except UserFacingError:
+                pass
         out = [{"bundle": a["bundle_id"], "name": a["name"], "data_bytes": a.get("data_bytes") or 0,
-                "on_target": a["bundle_id"] in t_apps, "chat": a["bundle_id"] in chat,
+                "on_target": None if t_apps is None else a["bundle_id"] in t_apps, "chat": a["bundle_id"] in chat,
                 "note": transfer.NOT_MOVABLE_SHORT.get(a["bundle_id"])}
-               for a in s_apps if a["bundle_id"] not in transfer.WHATSAPP_BUNDLES.values()]
+               for a in s_apps]  # WhatsApp too: its tile shows its size and icon (the "Other app" list leaves it out)
         out.sort(key=lambda a: (not a["chat"], -a["data_bytes"]))
         return {"apps": out}
 

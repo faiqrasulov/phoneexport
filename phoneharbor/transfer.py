@@ -127,6 +127,13 @@ def _family(product_type: Optional[str]) -> str:
     return "iPad" if pt.startswith("iPad") else "iPod" if pt.startswith("iPod") else "iPhone"
 
 
+def _known_name(bundle: Optional[str]) -> Optional[str]:
+    """A chat app's name when it isn't on the sending phone (so the message says "Viber", not "com.viber")."""
+    from .expert import CHAT_APPS
+
+    return next((name for name, ids in CHAT_APPS.items() if bundle in ids), None)
+
+
 def _app_version(v: Optional[str]) -> Optional[tuple[int, ...]]:
     nums = re.findall(r"\d+", v or "")
     return tuple(int(n) for n in nums[:4]) if nums else None
@@ -177,7 +184,7 @@ async def preflight(devices, source: str, target: str, mode: str, app: Optional[
         s_apps = {a["bundle_id"]: a for a in await devices.apps(source)}
         t_ver = {a["bundle_id"]: a.get("version") for a in await devices.apps(target)}
         t_apps = set(t_ver)
-        label = (s_apps.get(app) or {}).get("name") or app or "the app"
+        label = (s_apps.get(app) or {}).get("name") or _known_name(app) or app or "the app"
         if not app:
             add("error", "Choose the app to move.")
         elif app in NOT_MOVABLE:

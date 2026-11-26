@@ -566,14 +566,18 @@ class DemoDevices:
         return sorted(out, key=lambda x: x["total_bytes"], reverse=True)
 
     async def app_icon(self, udid: str, bundle_id: str) -> Optional[bytes]:
-        from PIL import Image, ImageDraw
+        from PIL import Image, ImageDraw, ImageFont
 
         name = next((n for n, b, *_ in self.APPS if b == bundle_id), "?")
         color = self.COLORS[sum(map(ord, bundle_id)) % len(self.COLORS)]
         img = Image.new("RGBA", (120, 120), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
         d.rounded_rectangle((0, 0, 119, 119), radius=28, fill=color)
-        d.text((44, 46), name[:2], fill=(255, 255, 255))
+        try:
+            font = ImageFont.load_default(size=46)
+        except TypeError:  # older Pillow: small built-in font
+            font = ImageFont.load_default()
+        d.text((60, 62), name[:2], fill=(255, 255, 255), font=font, anchor="mm")
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()

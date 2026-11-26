@@ -230,3 +230,13 @@ nav a{padding:6px 10px}
 nav a{padding:5px 10px}.nav-group{margin:6px 10px 2px}
 .mode-list{grid-template-columns:repeat(4,1fr)}@media (max-width:1100px){.mode-list{grid-template-columns:repeat(2,1fr)}}
 .app-pick{margin-top:10px;padding:12px 14px}.app-pick select{width:100%;margin-top:6px}
+
+/* Transfer: one tile per app */
+.mode-list.tiles{grid-template-columns:repeat(4,1fr)}
+.mode-list.tiles .mode-opt{align-items:center;padding:10px 12px;gap:10px;min-height:62px}
+.mode-list.tiles .mode-opt b{font-size:14.5px}
+.mode-opt.dim{opacity:.62}.mode-opt.dim.on{opacity:1}
+.tile-ico-wrap{position:relative;width:34px;height:34px;flex:none;display:block}
+.tile-ico-wrap img{position:absolute;inset:0;width:34px;height:34px;border-radius:8px;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.08)}
+.xfer-note{margin:-4px 0 14px}
+@media (max-width:1100px){.mode-list.tiles{grid-template-columns:repeat(2,1fr)}}
