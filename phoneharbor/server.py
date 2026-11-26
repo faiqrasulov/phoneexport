@@ -100,6 +100,10 @@ class AppExport(BaseModel):
     dest: Optional[str] = None
 
 
+class WifiBody(BaseModel):
+    enabled: bool
+
+
 class ConvertBody(BaseModel):
     paths: list[str]
     next_to_originals: bool = False
@@ -279,6 +283,16 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     async def photos(udid: str):
         items = await devices.photos(udid)
         return {"photos": items, "default_dest": str(paths.DEFAULT_PHOTO_EXPORT / datetime.now().strftime("%Y-%m-%d"))}
+
+    @app.get("/api/devices/{udid}/wifi")
+    async def wifi_setting(udid: str):
+        return await devices.wifi_setting(udid)
+
+    @app.post("/api/devices/{udid}/wifi")
+    async def set_wifi_setting(udid: str, body: WifiBody):
+        if jobs.busy(("backup", "transfer")):  # changing the connection mid-backup could drop it
+            raise UserFacingError("Wait until the backup or transfer has finished, then change this.")
+        return await devices.set_wifi_setting(udid, body.enabled)
 
     @app.get("/api/devices/{udid}/wallpaper")
     async def wallpaper(udid: str):

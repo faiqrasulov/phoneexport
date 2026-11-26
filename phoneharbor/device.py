@@ -348,6 +348,18 @@ class DeviceManager:
         out.sort(key=lambda x: x["total_bytes"], reverse=True)
         return out
 
+    async def wifi_setting(self, udid: str) -> dict[str, Any]:
+        """Is "connect over Wi-Fi" on for this phone? (Finder calls it "Show this iPhone when on Wi-Fi".)"""
+        ld = await self.paired_lockdown(udid)
+        return {"enabled": bool(await answer(ld.get_enable_wifi_connections(), 15))}
+
+    async def set_wifi_setting(self, udid: str, enabled: bool) -> dict[str, Any]:
+        """Switch it on or off. This changes one setting on the phone, the same one Finder changes."""
+        ld = await self.paired_lockdown(udid)
+        await answer(ld.set_enable_wifi_connections(bool(enabled)), 15)
+        log.info("Wi-Fi connections turned %s for a phone", "on" if enabled else "off")
+        return await self.wifi_setting(udid)
+
     async def wallpaper(self, udid: str) -> Optional[bytes]:
         """The iPhone's real home-screen wallpaper, shrunk to a small JPEG for the phone pictures (kept 6 hours)."""
         cache = paths.CACHE / "wallpaper" / f"{udid}.jpg"

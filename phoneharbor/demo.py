@@ -485,6 +485,7 @@ class DemoDevices:
         if not self.photo_dir.exists():
             self._make_photos()
         self.trusted: set[str] = set()
+        self.wifi: dict[str, bool] = {}
 
     @property
     def paired(self) -> bool:  # kept for older tests: "the first demo phone trusts this Mac"
@@ -522,6 +523,13 @@ class DemoDevices:
         await asyncio.sleep(2.5)
         self.trusted.add(udid)
         return {"paired": True, "name": DEMO_PHONES.get(udid, {}).get("name")}
+
+    async def wifi_setting(self, udid: str) -> dict[str, Any]:
+        return {"enabled": self.wifi.get(udid, False)}
+
+    async def set_wifi_setting(self, udid: str, enabled: bool) -> dict[str, Any]:
+        self.wifi[udid] = bool(enabled)
+        return await self.wifi_setting(udid)
 
     async def info(self, udid: str) -> dict[str, Any]:
         self._check(udid)

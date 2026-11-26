@@ -2,6 +2,7 @@
    All original artwork drawn as SVG (no images from other apps). */
 "use strict";
 const PH_ICONS = {
+  wifi: { g: ["#38bdf8", "#0369a1"], d: '<path d="M4.5 10.2a10.6 10.6 0 0 1 15 0"/><path d="M7.4 13.2a6.4 6.4 0 0 1 9.2 0"/><path d="M10.2 16.1a2.5 2.5 0 0 1 3.6 0"/><circle cx="12" cy="18.7" r="1.1" fill="#fff" stroke="none"/>' },
   overview: { g: ["#2dd4bf", "#0e7490"], d: '<path d="M5 15.5a7 7 0 1 1 14 0"/><path d="M12 15.5l3.6-4.2"/><circle cx="12" cy="15.5" r="1.3" fill="#fff" stroke="none"/>' },
   backups: { g: ["#818cf8", "#4338ca"], d: '<path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 15.5v2.6A1.9 1.9 0 0 0 6.9 20h10.2a1.9 1.9 0 0 0 1.9-1.9v-2.6"/>' },
   photos: { g: ["#fb923c", "#e11d48"], d: '<rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="9" cy="10" r="1.7"/><path d="M5 17.5l4.5-4.5 3 3 2.5-2.5 4 4"/>' },

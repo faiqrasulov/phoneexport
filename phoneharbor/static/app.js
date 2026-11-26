@@ -119,6 +119,15 @@ function fmtBytes(n) {
 /* over Wi-Fi only (no cable): pymobiledevice3 reports the connection as "Network" */
 const onWifi = (d) => !!d && /network|wifi/i.test(String(d.connection || ""));
 
+async function setWifi(d, enabled) {
+  const btn = $("#wificard .switch"); if (btn) btn.disabled = true;
+  try {
+    const r = await post(`/api/devices/${encodeURIComponent(d.udid)}/wifi`, { enabled });
+    state.wifi[d.udid] = r.enabled;
+    toast(r.enabled ? `Wi-Fi connection is on for ${d.name}.` : `Wi-Fi connection is off for ${d.name}.`);
+  } finally { renderWifiCard(); }
+}
+
 /* the connected iPhone's real wallpaper for the phone pictures */
 const wallFor = (d) => (d && d.state === "ready" && !DEMO ? authUrl(`/api/devices/${encodeURIComponent(d.udid)}/wallpaper`) : null);
 
@@ -136,6 +145,7 @@ function needDevice(pageName) {
     return `<div class="empty">${deviceArt("", true, 112)}<h1>Connect your iPhone</h1>
       <p class="sub">Use a USB cable, then unlock the iPhone.</p>
       <div class="steps">1. Plug the iPhone into this ${PC}.<br>2. Unlock it with your passcode.<br>3. If asked, tap <b>Trust</b>.</div>
+      <p class="muted small">${icon("wifi", 18)} Turned on <b>Connect over Wi-Fi</b> for it before? Then no cable is needed: keep it on the same Wi-Fi as this ${PC} and unlock it once.</p>
       <p class="muted small">${pageName === "overview" ? 'Backups and Messages on this ' + PC + ' work without a phone. <button class="btn link" data-go="backups">Open Backups</button>' : ""}</p></div>`;
   }
   if (d.state === "needs_trust") {
@@ -217,6 +227,7 @@ async function renderOverview() {
         </div>
       </div>
     </div>
+    <div class="card wifi-card" id="wificard">${icon("wifi", 40)}<div><b>Connect over Wi-Fi</b><div class="muted small">Checking…</div></div></div>
     <div class="shortcuts">${SHORTCUTS.map(([ic, label, page, tab]) => `<button class="shortcut" data-short="${page}" data-tab="${tab || ""}">${icon(ic, 46)}<span>${esc(label)}</span></button>`).join("")}</div>
     <h2>Storage by category</h2><div class="card" id="storagebar">${loading("Adding up… The iPhone measures every app, which can take a minute.")}</div>
     <h2>Phone check-up</h2>
@@ -236,7 +247,27 @@ async function renderOverview() {
 }
 
 const _renderOverview = renderOverview;
-renderOverview = async function () { await _renderOverview(); if (state.page === "overview" && state.info && $("#storagebar")) renderStorageBar(); };
+renderOverview = async function () { await _renderOverview(); if (state.page === "overview" && state.info && $("#storagebar")) { renderStorageBar(); renderWifiCard(); } };
+
+/* "Connect over Wi-Fi": the phone's own setting (Finder's "Show this iPhone when on Wi-Fi"). With it on, the
+   phone shows up here on the same Wi-Fi without a cable, once it has trusted this computer. */
+async function renderWifiCard(fresh) {
+  const d = device(); const box = $("#wificard"); if (!d || !box) return;
+  state.wifi = state.wifi || {};
+  if (fresh || state.wifi[d.udid] == null) {
+    try { state.wifi[d.udid] = (await api(`/api/devices/${encodeURIComponent(d.udid)}/wifi`)).enabled; }
+    catch (_) { box.remove(); return; }
+  }
+  if (box !== $("#wificard")) return;
+  const on = !!state.wifi[d.udid], viaWifi = onWifi(d);
+  const kind = /ipad/i.test(d.model || "") ? "iPad" : "iPhone";
+  const text = on
+    ? (viaWifi ? `On: connected over Wi-Fi right now. Turning it off ends this connection until the cable is plugged in.`
+               : `On: unplug the cable and this ${kind} still shows up here whenever it's on the same Wi-Fi as this ${PC}.`)
+    : `Off: turn it on and this ${kind} shows up here on the same Wi-Fi, no cable needed. Backups and big copies are faster by cable.`;
+  box.innerHTML = `${icon("wifi", 40)}<div><b>Connect over Wi-Fi</b><div class="muted small">${esc(text)}</div></div><span class="spacer"></span>
+    <button class="switch${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="Connect over Wi-Fi" data-action="wifi-toggle"><i></i></button>`;
+}
 async function renderBackups() {
   const d = device();
   const running = d && [...state.jobs.values()].find((j) => j.kind === "backup" && j.status === "running" && j.target === d.udid);
@@ -1089,6 +1120,16 @@ document.addEventListener("click", async (e) => {
     else if (act === "retry") { state.infoError = state.photosError = state.appsError = null; await refreshDevices(); render(); }
     else if (act === "refresh-info") { state.info = null; state.storage = null; renderOverview(); }
     else if (act === "backup") { await startBackup(false); }
+    else if (act === "wifi-toggle") {
+      const want = !state.wifi[d.udid];
+      if (!want && onWifi(d)) {
+        showModal(`<h2 style="margin-top:0">Turn off Wi-Fi connection?</h2><p>${esc(d.name)} is connected over Wi-Fi right now. It disconnects from PhoneHarbor until you plug in the cable.</p>
+          <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-action="wifi-off-confirmed">Turn off</button></div>`);
+        return;
+      }
+      await setWifi(d, want);
+    }
+    else if (act === "wifi-off-confirmed") { hideModal(); await setWifi(d, false); }
     else if (act === "read-from-phone") {
       state.autoOpen = { page: btn.dataset.page, udid: d.udid };
       let check = null; try { check = await api(`/api/devices/${encodeURIComponent(d.udid)}/backup-check`); } catch (_) { /* decide in the dialog */ }
