@@ -12,6 +12,7 @@ pillow-heif; sys_platform == "win32"   # HEIC photos
 av; sys_platform == "win32"            # sound and video conversion (ffmpeg's libraries, inside Python)
 psutil; sys_platform == "win32"        # external drives
 send2trash; sys_platform == "win32"    # deleting a backup to the Recycle Bin
+pywin32; sys_platform == "win32"       # lets send2trash refuse (not permanently delete) what the Recycle Bin can't hold
 
 # development and packaging
 pytest
