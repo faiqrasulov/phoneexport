@@ -101,6 +101,15 @@ def test_pdf_of_a_chat(env):
     assert len(pdfs) == 2 and all(p.read_bytes().startswith(b"%PDF") and p.stat().st_size > 2000 for p in pdfs)
 
 
+def _recent(iso: str) -> bool:
+    """The sample chats are dated a few days before today (demo.py), whatever the date and time zone."""
+    from datetime import datetime, timedelta, timezone
+
+    t = datetime.fromisoformat(iso)
+    now = datetime.now(timezone.utc)
+    return now - timedelta(days=7) < t < now + timedelta(days=1)
+
+
 def test_read_other_chat_apps(env):
     s, expert, _ = env
     viber = {c["title"]: c for c in expert.app_chats(s, "Viber")}
@@ -108,16 +117,14 @@ def test_read_other_chat_apps(env):
     mum = expert.app_messages(s, "Viber", viber["Mum"]["key"])
     assert [m["text"] for m in mum] == ["Hi from Viber", "Did you eat?", "Yes, plov at Aysel's"]
     assert [m["from_me"] for m in mum] == [False, False, True]
-    assert mum[0]["time"].startswith("2026-11-23")  # Apple seconds understood
+    assert _recent(mum[0]["time"])  # Apple seconds understood (read as Unix seconds they would land in 1995)
     assert viber["Football team"]["count"] == 1  # empty message ignored
     wechat = expert.app_chats(s, "WeChat")
     assert len(wechat) == 2
     first = next(c for c in wechat if c["count"] == 2)
     msgs = expert.app_messages(s, "WeChat", first["key"])
     assert [m["from_me"] for m in msgs] == [False, True]  # WeChat: Des 0 = sent by me
-    from datetime import datetime, timezone  # compare in UTC: the sample message is near midnight in some time zones
-
-    assert str(datetime.fromisoformat(msgs[0]["time"]).astimezone(timezone.utc).date()) == "2026-11-23"  # Unix seconds understood
+    assert _recent(msgs[0]["time"])  # Unix seconds understood (read as Apple seconds they would land in 2057)
     out = expert.export_app_chats(type("J", (), {"update": lambda *a, **k: None})(), s, "Viber", HOME / "viber-out")
     assert out["chats"] == 2 and out["messages"] == 4
     assert (Path(out["folder"]) / "index.html").exists()
