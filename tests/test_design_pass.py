@@ -88,7 +88,7 @@ out.push(friendlyPath("c:\\\\users\\\\ann\\\\Documents\\\\PhoneHarbor"));
 out.push(friendlyPath("D:\\\\Backups"));
 console.log(JSON.stringify(out));
 """
-    r = subprocess.run(["node", "-e", probe], capture_output=True, text=True, timeout=30)
+    r = subprocess.run(["node", "-e", probe], capture_output=True, text=True, encoding="utf-8", timeout=30)  # Windows reads cp1252 otherwise
     assert r.returncode == 0, r.stderr
     import json
 

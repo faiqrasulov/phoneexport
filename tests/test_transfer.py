@@ -177,8 +177,9 @@ def test_viber_merge_moves_only_viber(env):
     con.close()
 
 
-def test_app_checks(env):
+def test_app_checks(env, monkeypatch):
     _, transfer, demo, _, _ = env
+    _roomy_disk(transfer, monkeypatch)
     d = demo.DemoDevices()
     d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
     ok = asyncio.run(transfer.preflight(d, demo.DEMO_UDID, demo.DEMO_UDID_2, "app", "com.viber"))
@@ -190,8 +191,9 @@ def test_app_checks(env):
     assert any("shares some data with Photo Studio" in c["text"] for c in shared["checks"])
 
 
-def test_demo_app_transfer_runs(env):
+def test_demo_app_transfer_runs(env, monkeypatch):
     paths, transfer, demo, _, _ = env
+    _roomy_disk(transfer, monkeypatch)
     d = demo.DemoDevices()
     d.trusted = {demo.DEMO_UDID, demo.DEMO_UDID_2}
 
