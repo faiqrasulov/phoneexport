@@ -8,6 +8,7 @@ const PC = ON_MAC ? "Mac" : "PC";  // "this Mac" / "this PC"
 const FILES = ON_MAC ? "Finder" : "File Explorer";
 const BIN = ON_MAC ? "Trash" : "Recycle Bin";
 const APPLE_APP = ON_MAC ? "Finder" : "Apple Devices";  // Apple's own app for iPhone backups
+document.documentElement.dataset.os = ON_MAC ? "mac" : "windows";  // lets app.css adjust for Windows' taller font
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

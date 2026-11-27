@@ -228,6 +228,7 @@ nav a{padding:6px 10px}
 .side-foot{gap:4px}
 .foot-line .help-link{display:inline;font-size:inherit}
 nav a{padding:5px 10px}.nav-group{margin:6px 10px 2px}
+html[data-os="windows"] nav{gap:1px}  /* Segoe UI is taller than SF Pro: keeps the menu unscrolled at 800 px on Windows */
 .mode-list{grid-template-columns:repeat(4,1fr)}@media (max-width:1100px){.mode-list{grid-template-columns:repeat(2,1fr)}}
 .app-pick{margin-top:10px;padding:12px 14px}.app-pick select{width:100%;margin-top:6px}
 
