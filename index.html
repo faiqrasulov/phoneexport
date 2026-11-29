@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PhoneHarbor: iPhone backup, photos, Messages and WhatsApp export for Mac and Windows</title>
+  <meta name="description" content="PhoneHarbor backs up your iPhone, copies photos with their real dates, saves Messages and WhatsApp chats, and moves your apps to a new iPhone. For Mac and Windows. Free during the beta. Nothing leaves your computer.">
+  <meta property="og:title" content="PhoneHarbor: everything on your iPhone, safe on your computer">
+  <meta property="og:description" content="Backups, photos, Messages, WhatsApp, contacts and phone-to-phone transfer. Mac and Windows. Nothing leaves your computer.">
+  <meta property="og:image" content="https://faiqrasulov.github.io/phoneharbor/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The PhoneHarbor window: an iPhone check-up with battery health, storage and last backup">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://faiqrasulov.github.io/phoneharbor/">
+  <meta property="og:site_name" content="PhoneHarbor">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#1f7a8c">
+  <meta name="color-scheme" content="light">
+  <link rel="canonical" href="https://faiqrasulov.github.io/phoneharbor/">
+  <link rel="icon" type="image/png" href="assets/favicon-64.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "PhoneHarbor",
+    "description": "iPhone manager for Mac and Windows: full backups in Apple's format, photo and video copies with original dates, Messages and WhatsApp export, contacts and other data, and phone-to-phone transfer. Runs on your computer; nothing is uploaded.",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "macOS 13 or later (Apple silicon), Windows 10 or 11",
+    "softwareVersion": "0.5.0 beta",
+    "url": "https://faiqrasulov.github.io/phoneharbor/",
+    "image": "https://faiqrasulov.github.io/phoneharbor/assets/icon-512.png",
+    "downloadUrl": "https://github.com/faiqrasulov/phoneharbor/releases/latest/download/PhoneHarbor.dmg",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
+  <script>document.documentElement.classList.add("js");</script>
+</head>
+<body>
+  <a class="skip" href="#top">Skip to content</a>
+  <!-- One line-icon set, drawn once -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M5 21h14"/></symbol>
+      <symbol id="i-backup" viewBox="0 0 24 24"><path d="M4 14v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/><path d="M12 3v11m0 0-4-4m4 4 4-4"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></symbol>
+      <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m4 18 5-5 4 4 3-3 4 4"/></symbol>
+      <symbol id="i-transfer" viewBox="0 0 24 24"><rect x="2.5" y="4" width="7" height="14" rx="2"/><rect x="14.5" y="6" width="7" height="14" rx="2"/><path d="M10.5 9h3m0 0-1.5-1.5M13.5 9 12 10.5M13.5 14h-3m0 0 1.5-1.5M10.5 14l1.5 1.5"/></symbol>
+      <symbol id="i-contacts" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></symbol>
+      <symbol id="i-apps" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+      <symbol id="i-offline" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .7-7.9A6 6 0 0 0 6.2 9 4.5 4.5 0 0 0 7 18z"/><path d="m3 3 18 18"/></symbol>
+      <symbol id="i-user-off" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5 1.3 0 2.6.3 3.6.8M3 3l18 18"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+      <symbol id="i-computer" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
+      <symbol id="i-convert" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+      <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.3" r="1"/></symbol>
+      <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13 7.5 5h9L19 13M16.5 16.5h.01"/></symbol>
+      <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-8-4.8-8-10.4A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.6C20 15.2 12 20 12 20z"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8 7.5 9.5 4.3-1.5 7.5-4.9 7.5-9.5V6z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+      <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="#top" aria-label="PhoneHarbor, back to the top"><img src="assets/favicon-64.png" width="30" height="30" alt=""> PhoneHarbor</a>
+      <nav aria-label="Sections">
+        <a href="#features">Features</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="btn small primary nav-dl" href="#top"><svg class="ic"><use href="#i-download"/></svg> <span class="nav-dl-label">Download</span></a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ============ Hero: what it is, the download, and "what do you want to do?" ============ -->
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-text">
+          <p class="eyebrow"><span class="dot"></span> Free during the beta · Mac and Windows</p>
+          <h1>Everything on your iPhone, safe on your&nbsp;computer.</h1>
+          <p class="lede">Back up your iPhone, copy photos with their real dates, keep your Messages and WhatsApp chats, and move to a new iPhone. It all happens on your computer. Nothing is uploaded.</p>
+
+          <div class="dl" id="download">
+            <div class="dl-buttons">
+              <a class="btn primary big dl-mac" href="https://github.com/faiqrasulov/phoneharbor/releases/latest/download/PhoneHarbor.dmg">
+                <svg class="ic"><use href="#i-download"/></svg><span>Download for Mac <small>Apple silicon · macOS 13+ · 40 MB</small></span></a>
+              <a class="btn primary big dl-win" href="https://github.com/faiqrasulov/phoneharbor/releases/latest/download/PhoneHarbor-windows.zip">
+                <svg class="ic"><use href="#i-download"/></svg><span>Download for Windows <small>Windows 10 or 11 · 72 MB</small></span></a>
+            </div>
+            <p class="dl-meta">Version 0.5.0 beta · no account · <span class="mac-note">Intel Macs not supported yet · </span>first launch needs one extra click: <a href="#install">see how</a></p>
+            <div class="elsewhere" hidden>
+              <p><svg class="ic"><use href="#i-computer"/></svg> <span><b>PhoneHarbor runs on a Mac or a Windows PC.</b> Your iPhone plugs into the computer. Send yourself the link and open it there.</span></p>
+              <button class="btn" id="send-link" type="button"><svg class="ic"><use href="#i-share"/></svg> Send the link to my computer</button>
+              <span class="copied" hidden role="status">Link copied. Paste it into a message or email to yourself.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tasks" aria-label="What PhoneHarbor does">
+          <p class="tasks-q">What do you want to do?</p>
+          <div class="chips" role="tablist" aria-label="Pick a task">
+            <button role="tab" id="t-backup" aria-controls="p-backup" aria-selected="true">Back up my iPhone</button>
+            <button role="tab" id="t-whatsapp" aria-controls="p-whatsapp" aria-selected="false" tabindex="-1">Save WhatsApp chats</button>
+            <button role="tab" id="t-photos" aria-controls="p-photos" aria-selected="false" tabindex="-1">Copy photos</button>
+            <button role="tab" id="t-move" aria-controls="p-move" aria-selected="false" tabindex="-1">Move to a new iPhone</button>
+            <button role="tab" id="t-space" aria-controls="p-space" aria-selected="false" tabindex="-1">Free up space</button>
+            <button role="tab" id="t-contacts" aria-controls="p-contacts" aria-selected="false" tabindex="-1">Save contacts</button>
+          </div>
+
+          <div class="stage">
+            <figure class="win" aria-hidden="true">
+              <div class="win-bar"><i></i><i></i><i></i></div>
+              <div class="win-shots">
+                <img class="on" data-for="backup" src="assets/shots/overview.webp" width="2000" height="1250" alt="">
+                <img data-for="whatsapp" src="assets/shots/whatsapp.webp" width="1600" height="1000" alt="" loading="lazy">
+                <img data-for="photos" src="assets/shots/photos.webp" width="1600" height="1000" alt="" loading="lazy">
+                <img data-for="move" src="assets/shots/transfer.webp" width="1600" height="1000" alt="" loading="lazy">
+                <img data-for="space" src="assets/shots/apps.webp" width="1600" height="1000" alt="" loading="lazy">
+                <img data-for="contacts" src="assets/shots/data.webp" width="1600" height="1000" alt="" loading="lazy">
+              </div>
+            </figure>
+
+            <div class="panels">
+              <div class="panel on" role="tabpanel" id="p-backup" aria-labelledby="t-backup">
+                <h3>A full backup, in Apple's own format</h3>
+                <ol>
+                  <li>Plug in your iPhone and tap <b>Trust</b>.</li>
+                  <li>Click <b>Back up now</b>, to the computer or to an external drive.</li>
+                  <li>Next time, only what changed is copied. Finder or Apple Devices can restore it.</li>
+                </ol>
+                <p class="plan free">Free</p>
+              </div>
+              <div class="panel" role="tabpanel" id="p-whatsapp" aria-labelledby="t-whatsapp" hidden>
+                <h3>Your chats, readable and yours to keep</h3>
+                <ol>
+                  <li>PhoneHarbor reads a backup. It makes one if you don't have one.</li>
+                  <li>Read every chat as on the phone, with photos, voice notes and locations.</li>
+                  <li>Save them as web pages, PDF or CSV. WhatsApp Business and Messages too.</li>
+                </ol>
+                <p class="plan">Reading: free · Saving: Pro</p>
+              </div>
+              <div class="panel" role="tabpanel" id="p-photos" aria-labelledby="t-photos" hidden>
+                <h3>Photos and videos, with their real dates</h3>
+                <ol>
+                  <li>See the camera roll by month, including <b>Recently Deleted</b>.</li>
+                  <li>Pick what to copy. Live Photos keep their motion.</li>
+                  <li>Files keep their original dates. HEIC can become JPEG on the way.</li>
+                </ol>
+                <p class="plan free">Free</p>
+              </div>
+              <div class="panel" role="tabpanel" id="p-move" aria-labelledby="t-move" hidden>
+                <h3>Move WhatsApp, one app, or everything</h3>
+                <ol>
+                  <li>Connect both iPhones to the computer.</li>
+                  <li>Choose WhatsApp, Viber, WeChat, LINE, Kik… or the whole phone.</li>
+                  <li>Both phones are checked first, and the new one is backed up before anything changes.</li>
+                </ol>
+                <p class="plan">Pro</p>
+              </div>
+              <div class="panel" role="tabpanel" id="p-space" aria-labelledby="t-space" hidden>
+                <h3>See what's filling your iPhone</h3>
+                <ol>
+                  <li>Every app with its size, data included, biggest first.</li>
+                  <li>Copy photos and videos to the computer first.</li>
+                  <li>Then delete what you don't need, knowing it's saved.</li>
+                </ol>
+                <p class="plan free">Free</p>
+              </div>
+              <div class="panel" role="tabpanel" id="p-contacts" aria-labelledby="t-contacts" hidden>
+                <h3>Contacts, calls, notes and more</h3>
+                <ol>
+                  <li>Contacts, call history, notes, voicemail, Voice Memos, calendar, reminders and Safari.</li>
+                  <li>Save contacts as a .vcf file and the calendar as .ics.</li>
+                  <li><b>Export everything</b> makes one folder with a home page for it all.</li>
+                </ol>
+                <p class="plan">Viewing: free · Saving: Pro</p>
+              </div>
+            </div>
+          </div>
+          <p class="sample-note">Screens show PhoneHarbor's demo mode with a sample iPhone.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Trust strip ============ -->
+    <section class="trust" aria-label="Why it's safe">
+      <ul class="wrap">
+        <li><svg class="ic"><use href="#i-offline"/></svg> Nothing is uploaded</li>
+        <li><svg class="ic"><use href="#i-user-off"/></svg> No account, no Apple ID</li>
+        <li><svg class="ic"><use href="#i-backup"/></svg> Apple's own backup format</li>
+        <li><svg class="ic"><use href="#i-lock"/></svg> Backup passwords never saved</li>
+        <li><svg class="ic"><use href="#i-computer"/></svg> Mac and Windows</li>
+      </ul>
+    </section>
+
+    <!-- ============ Main features ============ -->
+    <section id="features" class="features">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="kicker">Features</p>
+          <h2>One app for everything on your iPhone</h2>
+          <p>Plug in, unlock, tap Trust. Then PhoneHarbor shows what's on the phone and what to do about it.</p>
+        </header>
+
+        <article class="feat">
+          <div class="feat-text">
+            <span class="feat-ic teal"><svg class="ic"><use href="#i-shield"/></svg></span>
+            <h3>A check-up every time you plug in</h3>
+            <p>Battery health, free storage and your last backup, each with the one action that fixes it. Connect over Wi-Fi once, then skip the cable.</p>
+            <ul class="ticks">
+              <li>Battery health and charge cycles</li>
+              <li>Storage by category: photos, apps, music, system</li>
+              <li>Several iPhones and iPads, switch between them</li>
+            </ul>
+          </div>
+          <figure class="closeup"><img src="assets/shots/checkup.webp" width="1600" height="488" alt="Check-up cards: battery 86% healthy, storage almost full with a Free up space button, backup up to date, and Connect over Wi-Fi" loading="lazy"></figure>
+        </article>
+
+        <article class="feat flip">
+          <div class="feat-text">
+            <span class="feat-ic blue"><svg class="ic"><use href="#i-backup"/></svg></span>
+            <h3>Backups you can actually restore</h3>
+            <p>Full backups in Apple's standard format, so Finder on a Mac, or Apple Devices on Windows, can restore them. The first one takes a while. After that only what changed is copied.</p>
+            <ul class="ticks">
+              <li>Back up to an external SSD or hard drive when the computer is full</li>
+              <li>Checks the space first, and warns about drives that can't hold big files</li>
+              <li>Encrypted backups keep passwords, Health and Wi-Fi</li>
+              <li>Lists Finder's backups too, and opens them to look inside</li>
+            </ul>
+          </div>
+          <figure class="win"><div class="win-bar"><i></i><i></i><i></i></div><img src="assets/shots/backups.webp" width="1600" height="1000" alt="PhoneHarbor Backups page with a backup of Demo iPhone and Look inside" loading="lazy"></figure>
+        </article>
+
+        <article class="feat">
+          <div class="feat-text">
+            <span class="feat-ic green"><svg class="ic"><use href="#i-chat"/></svg></span>
+            <h3>Messages and WhatsApp, the way they look on the phone</h3>
+            <p>Read every conversation with its photos, voice notes, locations and deleted-message notes. Save one chat or all of them as web pages you can open anywhere, as PDF, or as CSV for a spreadsheet.</p>
+            <ul class="ticks">
+              <li>iMessage, SMS, WhatsApp and WhatsApp Business</li>
+              <li>Encrypted backups: the password is used once and never saved</li>
+              <li>Recover deleted text that's still in the backup</li>
+              <li>Viber, LINE, Telegram, WeChat and 10 more apps found in the backup</li>
+            </ul>
+          </div>
+          <figure class="win"><div class="win-bar"><i></i><i></i><i></i></div><img src="assets/shots/messages.webp" width="1600" height="1000" alt="PhoneHarbor Messages: a conversation with bubbles and a photo" loading="lazy"></figure>
+        </article>
+
+        <article class="feat flip">
+          <div class="feat-text">
+            <span class="feat-ic orange"><svg class="ic"><use href="#i-photo"/></svg></span>
+            <h3>Photos and videos, copied with their real dates</h3>
+            <p>See the camera roll month by month and copy what you choose. Each file keeps the date it was taken, so your photo library sorts the same on the computer.</p>
+            <ul class="ticks">
+              <li>Recently Deleted too, for 30 days after you delete</li>
+              <li>Live Photos keep their motion</li>
+              <li>Optional HEIC to JPEG while copying; originals untouched</li>
+            </ul>
+          </div>
+          <figure class="win"><div class="win-bar"><i></i><i></i><i></i></div><img src="assets/shots/photos.webp" width="1600" height="1000" alt="PhoneHarbor Photos grouped by month with photos and videos selected" loading="lazy"></figure>
+        </article>
+
+        <article class="feat">
+          <div class="feat-text">
+            <span class="feat-ic purple"><svg class="ic"><use href="#i-transfer"/></svg></span>
+            <h3>Move to a new iPhone, app by app</h3>
+            <p>Connect both phones and choose what moves: WhatsApp, another app's data, or the whole phone. PhoneHarbor checks both devices, makes a safety backup of the receiving one, and asks you to type its name before it starts.</p>
+            <ul class="ticks">
+              <li>WhatsApp and WhatsApp Business without a cloud backup</li>
+              <li>Viber, WeChat, LINE, Kik and other apps' data</li>
+              <li>Only the chosen app changes on the new phone</li>
+            </ul>
+          </div>
+          <figure class="win"><div class="win-bar"><i></i><i></i><i></i></div><img src="assets/shots/transfer.webp" width="1600" height="1000" alt="PhoneHarbor Transfer: tiles for WhatsApp, Viber, WeChat, LINE, Kik, another app or everything" loading="lazy"></figure>
+        </article>
+
+        <article class="feat flip">
+          <div class="feat-text">
+            <span class="feat-ic red"><svg class="ic"><use href="#i-contacts"/></svg></span>
+            <h3>Your data, in files you can open anywhere</h3>
+            <p>Contacts, call history, notes, voicemail, Voice Memos, calendar, reminders, Safari history and bookmarks, places and Health. Look through each one, then save it in an ordinary format.</p>
+            <ul class="ticks">
+              <li>Contacts as .vcf, calendar as .ics, the rest as web pages, PDF or CSV</li>
+              <li><b>Export everything</b>: one folder with a home page, chats included</li>
+              <li>Expert mode: browse every file in a backup</li>
+            </ul>
+          </div>
+          <figure class="win"><div class="win-bar"><i></i><i></i><i></i></div><img src="assets/shots/data.webp" width="1600" height="1000" alt="PhoneHarbor Your data: contacts, calls, notes, voicemail, calendar and more" loading="lazy"></figure>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ Everything else ============ -->
+    <section class="more">
+      <div class="wrap">
+        <header class="sec-head">
+          <h2>And the rest of the toolbox</h2>
+        </header>
+        <ul class="grid">
+          <li><svg class="ic"><use href="#i-apps"/></svg><b>Apps</b><span>Every app with its size, data included, biggest first.</span></li>
+          <li><svg class="ic"><use href="#i-music"/></svg><b>Music and books</b><span>Copy songs you bought or added yourself, and your books and PDFs.</span></li>
+          <li><svg class="ic"><use href="#i-convert"/></svg><b>Converter</b><span>HEIC photos to JPEG or PNG, HEVC videos to MP4 that plays everywhere.</span></li>
+          <li><svg class="ic"><use href="#i-undo"/></svg><b>Recover deleted text</b><span>Messages and notes that are still inside a backup.</span></li>
+          <li><svg class="ic"><use href="#i-folder"/></svg><b>Files from apps</b><span>Copy documents out of apps that share files with computers.</span></li>
+          <li><svg class="ic"><use href="#i-pin"/></svg><b>Places</b><span>Where your photos were taken, as a map file (KML or GPX).</span></li>
+          <li><svg class="ic"><use href="#i-heart"/></svg><b>Health and Apple Watch</b><span>Read from encrypted backups, which hold Health data.</span></li>
+          <li><svg class="ic"><use href="#i-drive"/></svg><b>External drives</b><span>Back up to an SSD or hard drive. Its backups stay listed while it's unplugged.</span></li>
+          <li><svg class="ic"><use href="#i-wifi"/></svg><b>Over Wi-Fi</b><span>Turn it on once with the cable; then the iPhone shows up on the same Wi-Fi.</span></li>
+          <li><svg class="ic"><use href="#i-search"/></svg><b>Search everything</b><span>Press ⌘K or Ctrl+K to jump to any page, app, chat or contact.</span></li>
+          <li><svg class="ic"><use href="#i-layers"/></svg><b>Several devices</b><span>iPhones and iPads side by side; switch between them in one click.</span></li>
+          <li><svg class="ic"><use href="#i-wave"/></svg><b>Voicemail and Voice Memos</b><span>Play them right in the app and keep the audio files.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ Privacy ============ -->
+    <section id="privacy" class="privacy">
+      <div class="wrap">
+        <header class="sec-head light">
+          <p class="kicker">Privacy</p>
+          <h2>Your phone, your computer, nothing in between</h2>
+          <p>No sign-in, no cloud, no middleman.</p>
+        </header>
+        <div class="cols">
+          <div>
+            <svg class="ic big"><use href="#i-offline"/></svg>
+            <h3>Works without the internet</h3>
+            <p>Your iPhone talks to your computer over the cable or your own Wi-Fi, using Apple's own connection service. PhoneHarbor goes online only to activate or remove a Pro key.</p>
+          </div>
+          <div>
+            <svg class="ic big"><use href="#i-user-off"/></svg>
+            <h3>No account, no Apple ID</h3>
+            <p>You never sign in, and PhoneHarbor never asks for your Apple ID or iCloud password. There's no analytics and no tracking.</p>
+          </div>
+          <div>
+            <svg class="ic big"><use href="#i-lock"/></svg>
+            <h3>Passwords stay yours</h3>
+            <p>An encrypted backup's password is used once to open it and is never saved. Working copies are wiped when you close the backup.</p>
+          </div>
+        </div>
+        <div class="wont">
+          <h3>Made for phones you own</h3>
+          <p>PhoneHarbor works with an iPhone you can unlock. It does not and will not remove Activation Lock, an Apple ID, a screen passcode or Screen Time, or unlock a carrier.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Pricing ============ -->
+    <section id="pricing" class="pricing">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="kicker">Pricing</p>
+          <h2>Free to use. Pro is one payment, not a subscription.</h2>
+        </header>
+        <p class="beta-banner"><b>During the beta, everything is free</b>, Pro features included.</p>
+        <div class="plans">
+          <div class="plan-card">
+            <h3>Free</h3>
+            <p class="price">$0</p>
+            <ul class="ticks">
+              <li>Check-up: battery, storage, backups</li>
+              <li>Full backups, to the computer or a drive</li>
+              <li>Copy photos and videos</li>
+              <li>Apps and their sizes</li>
+              <li>Read Messages, WhatsApp and all your data on screen</li>
+            </ul>
+          </div>
+          <div class="plan-card pro">
+            <h3>PhoneHarbor Pro</h3>
+            <p class="price">$24 <small>one payment</small></p>
+            <ul class="ticks">
+              <li>Everything in Free</li>
+              <li>Save chats as web pages, PDF and CSV</li>
+              <li>Save contacts, calendar and all other data</li>
+              <li>Phone-to-phone transfer</li>
+              <li>Converter, music and books, files from apps</li>
+            </ul>
+            <p class="small muted">Pro goes on sale when the beta ends: you buy a key inside the app, and it works offline once it's activated.</p>
+          </div>
+        </div>
+        <div class="dl-buttons again">
+          <a class="btn primary big dl-mac" href="https://github.com/faiqrasulov/phoneharbor/releases/latest/download/PhoneHarbor.dmg"><svg class="ic"><use href="#i-download"/></svg><span>Download for Mac <small>Apple silicon · macOS 13+</small></span></a>
+          <a class="btn primary big dl-win" href="https://github.com/faiqrasulov/phoneharbor/releases/latest/download/PhoneHarbor-windows.zip"><svg class="ic"><use href="#i-download"/></svg><span>Download for Windows <small>Windows 10 or 11</small></span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Install ============ -->
+    <section id="install" class="install">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="kicker">Install</p>
+          <h2>Three steps, then plug in your iPhone</h2>
+          <p class="started" hidden role="status"><svg class="ic"><use href="#i-check"/></svg> Your download has started. Here's what to do when it's done.</p>
+        </header>
+        <div class="os-tabs" role="tablist" aria-label="Your computer">
+          <button role="tab" id="os-mac" aria-controls="steps-mac" aria-selected="true">Mac</button>
+          <button role="tab" id="os-win" aria-controls="steps-win" aria-selected="false" tabindex="-1">Windows</button>
+        </div>
+        <ol class="steps" id="steps-mac" role="tabpanel" aria-labelledby="os-mac">
+          <li><b>Open PhoneHarbor.dmg</b> and drag PhoneHarbor into Applications.</li>
+          <li><b>Open it once from Applications.</b> The beta isn't notarized by Apple yet, so macOS stops it the first time. Open <b>System Settings › Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</li>
+          <li><b>Plug in your iPhone</b>, unlock it, and tap <b>Trust</b> on the phone.</li>
+        </ol>
+        <ol class="steps" id="steps-win" role="tabpanel" aria-labelledby="os-win" hidden>
+          <li><b>Install Apple Devices</b> from the Microsoft Store (or iTunes), once. Windows needs it to see an iPhone. PhoneHarbor tells you if it's missing.</li>
+          <li><b>Unzip PhoneHarbor-windows.zip</b> and open <b>PhoneHarbor.exe</b>. The beta isn't code-signed yet, so SmartScreen asks once: click <b>More info › Run anyway</b>.</li>
+          <li><b>Plug in your iPhone</b>, unlock it, and tap <b>Trust</b> on the phone.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============ FAQ ============ -->
+    <section id="faq" class="faq">
+      <div class="wrap narrow">
+        <header class="sec-head">
+          <p class="kicker">Questions</p>
+          <h2>Good to know</h2>
+        </header>
+        <details>
+          <summary>Is PhoneHarbor really free?</summary>
+          <p>Yes. Backups, photos, apps and reading your chats and data are free for good. Saving chats and data, phone-to-phone transfer and a few tools are part of Pro, a one-time $24. During the beta everything is free.</p>
+        </details>
+        <details>
+          <summary>Does anything get sent to the internet?</summary>
+          <p>No. Your iPhone's data goes from the phone to your computer and stays there. PhoneHarbor goes online only when you activate or remove a Pro key, and then it sends just the key and a random name for this computer.</p>
+        </details>
+        <details>
+          <summary>Do I need my Apple ID or iCloud?</summary>
+          <p>No. PhoneHarbor works with the iPhone itself over a cable or your Wi-Fi, never with iCloud, and never asks for your Apple ID.</p>
+        </details>
+        <details>
+          <summary>Can I restore my iPhone from a PhoneHarbor backup?</summary>
+          <p>Yes. Backups are in Apple's standard format, so Finder (Mac) or Apple Devices (Windows) can restore them: choose the iPhone, then <b>Restore Backup</b>. To copy one phone onto another, use Transfer.</p>
+        </details>
+        <details>
+          <summary>My backup is encrypted. Can PhoneHarbor read it?</summary>
+          <p>Yes. It asks for the backup password when it opens the backup, uses it once, and never saves it. Encrypted backups also hold Health data and saved passwords, which plain backups leave out.</p>
+        </details>
+        <details>
+          <summary>Does it work with iPad?</summary>
+          <p>Yes. iPads connect the same way as iPhones and show up next to them in the sidebar.</p>
+        </details>
+        <details>
+          <summary>Does it work on an Intel Mac?</summary>
+          <p>Not yet. The Mac version needs Apple silicon (M1 or later) and macOS 13 or newer.</p>
+        </details>
+        <details>
+          <summary>Why does my computer warn me the first time I open it?</summary>
+          <p>The beta isn't signed with a paid Apple Developer ID or a Windows code-signing certificate yet. On a Mac, click <b>Open Anyway</b> in System Settings › Privacy &amp; Security. On Windows, click <b>More info › Run anyway</b>. You only do it once.</p>
+        </details>
+        <details>
+          <summary>Can it move Telegram or Signal?</summary>
+          <p>Telegram doesn't need it: your chats are online, so just sign in on the new phone. Signal can only be moved with Signal's own transfer. PhoneHarbor can still read both from a backup.</p>
+        </details>
+        <details>
+          <summary>How do I get new versions?</summary>
+          <p>Download again from this page and replace the app. Your backups and settings stay where they are.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="final">
+      <div class="wrap">
+        <img src="assets/icon-512.png" width="88" height="88" alt="">
+        <h2>Keep what's on your iPhone.</h2>
+        <p>Free during the beta. Mac and Windows.</p>
+        <a class="btn primary big" href="#top"><svg class="ic"><use href="#i-download"/></svg><span>Download PhoneHarbor</span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <p><b>PhoneHarbor</b> 0.5.0 beta · free software under the GPL-3.0 · <a href="https://github.com/faiqrasulov/phoneharbor">Source code</a> · <a href="https://github.com/faiqrasulov/phoneharbor/issues">Report a problem</a> · <a href="https://github.com/faiqrasulov/phoneharbor/releases">All versions</a></p>
+      <p class="small">PhoneHarbor is not made by or affiliated with Apple Inc. iPhone, iPad, Mac, Finder and Apple Watch are trademarks of Apple Inc., registered in the U.S. and other countries. WhatsApp is a trademark of WhatsApp LLC. Other names belong to their owners.</p>
+    </div>
+  </footer>
+  <script src="site.js"></script>
+</body>
+</html>
