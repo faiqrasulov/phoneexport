@@ -1,5 +1,7 @@
 # PhoneHarbor
 
+**Website and downloads: https://faiqrasulov.github.io/phoneharbor/** (Mac with Apple silicon, Windows 10/11).
+
 A private iPhone manager for macOS and Windows: back up, copy photos, see apps, and export Messages and
 WhatsApp chats. Everything stays on this computer; nothing is sent anywhere.
 
@@ -31,7 +33,7 @@ screen says so and opens the Store page.
 - **External drives**: back up to an SSD or hard drive when the Mac is short on space. PhoneHarbor checks the space
   first, warns about FAT32/NTFS drives, and keeps listing backups on drives that are unplugged.
 
-See [ROADMAP.md](ROADMAP.md) for everything iMazing and iCareFone do and the order it gets built.
+See [ROADMAP.md](ROADMAP.md) for what is done, what comes next, and what PhoneHarbor will never do.
 
 ## Run from the project
 
@@ -96,7 +98,11 @@ Run `bin/phoneharbor --help` for every command. Encrypted backups read the passw
   WebView2 on Windows); `icons.js` is PhoneHarbor's own icon set.
 - Logs: `~/Library/Logs/PhoneHarbor.log` (Mac), `%LOCALAPPDATA%\PhoneHarbor\PhoneHarbor.log` (Windows).
 
-## Licence note
+## Licence
 
-pymobiledevice3 is GPL-3.0. Using PhoneHarbor yourself is fine; if you ever share or sell it,
-PhoneHarbor must be released under the GPL-3.0 as well (or the device layer replaced).
+PhoneHarbor is free software under the **GNU General Public License, version 3 or later** (see [LICENSE](LICENSE)).
+It talks to the iPhone through [pymobiledevice3](https://github.com/doronz88/pymobiledevice3) (GPL-3.0) and uses
+the other open-source libraries in `requirements.txt` (versions pinned there). PhoneHarbor Pro keys pay for the
+work on it; the code that checks them is part of this repository.
+
+PhoneHarbor is not made by or affiliated with Apple Inc. iPhone, iPad, Mac and Finder are trademarks of Apple Inc.
