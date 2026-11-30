@@ -50,7 +50,7 @@ def describe(selected: list[str]) -> dict[str, Any]:
 
 
 def _tool_env() -> dict[str, str]:
-    """A plain environment for Apple's command-line converters. Inside the PhoneHarbor app the process carries the
+    """A plain environment for Apple's command-line converters. Inside the PhoneExport app the process carries the
     app's own launch variables (bundle id, XPC service); avconvert then failed with "The operation could not be
     completed" on every video, while the same command worked from Terminal."""
     keep = ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "SHELL")
@@ -92,8 +92,8 @@ def _convert_one(f: Path, target_ext: str, photo_format: str, quality: int, vide
             system.clone_or_copy(f, src)
         except PermissionError:
             if system.IS_MAC:
-                return False, "macOS did not let PhoneHarbor open this file. Choose it with “Choose photos or videos…”, or allow PhoneHarbor in System Settings › Privacy & Security › Files and Folders."
-            return False, "Windows did not let PhoneHarbor open this file. Close any program that has it open and try again."
+                return False, "macOS did not let PhoneExport open this file. Choose it with “Choose photos or videos…”, or allow PhoneExport in System Settings › Privacy & Security › Files and Folders."
+            return False, "Windows did not let PhoneExport open this file. Close any program that has it open and try again."
         out = work / f"result{target_ext}"
         if system.IS_MAC:
             ok, reason = _mac_convert(src, out, target_ext, photo_format, quality, video_preset, progress)
@@ -109,7 +109,7 @@ def _convert_one(f: Path, target_ext: str, photo_format: str, quality: int, vide
             final = _unique(folder / f"{f.stem}{target_ext}")
             shutil.move(str(out), final)
         except PermissionError:
-            return False, f"{'macOS' if system.IS_MAC else 'Windows'} did not let PhoneHarbor save into {folder.name}. Untick “Next to the originals” or choose another folder."
+            return False, f"{'macOS' if system.IS_MAC else 'Windows'} did not let PhoneExport save into {folder.name}. Untick “Next to the originals” or choose another folder."
         try:
             shutil.copystat(f, final)  # keep the original date
         except OSError:

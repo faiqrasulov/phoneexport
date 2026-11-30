@@ -1,4 +1,4 @@
-"""Sample backups: keep the data PhoneHarbor reads, drop the bulk, and never act as a real backup."""
+"""Sample backups: keep the data PhoneExport reads, drop the bulk, and never act as a real backup."""
 import asyncio
 import os
 import plistlib

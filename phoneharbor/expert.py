@@ -222,7 +222,7 @@ def _texts_from(region: bytes, min_len: int) -> list[str]:
 
 def recover_deleted(s: DataSession, source: str, min_len: int = 8) -> dict[str, Any]:
     if source not in RECOVER_SOURCES:
-        raise UserFacingError("PhoneHarbor cannot look for deleted items there.")
+        raise UserFacingError("PhoneExport cannot look for deleted items there.")
     label, candidates = RECOVER_SOURCES[source]
     path = None
     for domain, rel in candidates:
@@ -330,8 +330,8 @@ def save_app_data(s: DataSession, app: str, dest_root: Path) -> dict[str, Any]:
             if s.reader.extract(domain, rel, target, journal=False):
                 n += 1
     (out / "README.txt").write_text(
-        f"Raw {app} data copied from an iPhone backup by PhoneHarbor.\n"
-        "PhoneHarbor cannot show these chats yet; the databases can be opened with any SQLite viewer.\n", encoding="utf-8")
+        f"Raw {app} data copied from an iPhone backup by PhoneExport.\n"
+        "PhoneExport cannot show these chats yet; the databases can be opened with any SQLite viewer.\n", encoding="utf-8")
     return {"folder": str(out), "files": n}
 
 
@@ -434,7 +434,7 @@ def _conv_titles(con: sqlite3.Connection, conv_col: Optional[str]) -> dict[Any, 
 
 
 def app_chats(s: DataSession, app: str) -> list[dict[str, Any]]:
-    """Every conversation PhoneHarbor can find in the app's databases, by looking for message-like tables."""
+    """Every conversation PhoneExport can find in the app's databases, by looking for message-like tables."""
     if app not in CHAT_APPS:
         raise UserFacingError("Unknown app.")
     chats = []
@@ -509,7 +509,7 @@ def export_app_chats(job, s: DataSession, app: str, dest_root: Path, make_pdf: b
 
     chats = app_chats(s, app)
     if not chats:
-        raise UserFacingError(f"PhoneHarbor found no readable {app} messages in this backup.")
+        raise UserFacingError(f"PhoneExport found no readable {app} messages in this backup.")
     out = dest_root / safe_name(f"{app} - {s.device_name} - {datetime.now():%Y-%m-%d %H.%M}", 120)
     out.mkdir(parents=True, exist_ok=True)
     rows, total = [], 0

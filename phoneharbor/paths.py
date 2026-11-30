@@ -1,4 +1,4 @@
-"""Where PhoneHarbor keeps its files on the computer."""
+"""Where PhoneExport keeps its files on the computer."""
 from __future__ import annotations
 
 import os
@@ -8,9 +8,26 @@ from . import system
 
 HOME = Path.home()
 
-# Everything PhoneHarbor writes lives here (not TCC-protected, so no permission prompts).
-# Mac: ~/Library/Application Support/PhoneHarbor; Windows: %LOCALAPPDATA%\PhoneHarbor.
-APP_SUPPORT = Path(os.environ.get("PHONEHARBOR_HOME", system.app_support(HOME)))
+# Everything PhoneExport writes lives here (not TCC-protected, so no permission prompts).
+# Mac: ~/Library/Application Support/PhoneExport; Windows: %LOCALAPPDATA%\PhoneExport.
+
+
+def take_over_old_folder(new: Path, old: Path) -> Path:
+    """PhoneExport was called PhoneHarbor until 0.6.0. Its folder (backups, settings, Pro key) is renamed once,
+    so nothing starts empty. If that can't be done, the old folder simply stays in use: nothing is lost."""
+    if new.exists() or not old.is_dir():
+        return new
+    try:
+        old.rename(new)
+        return new
+    except OSError:
+        return old
+
+
+if "PHONEHARBOR_HOME" in os.environ:  # demo mode and tests
+    APP_SUPPORT = Path(os.environ["PHONEHARBOR_HOME"])
+else:
+    APP_SUPPORT = take_over_old_folder(system.app_support(HOME), system.app_support(HOME, system.LEGACY_NAME))
 BACKUPS = APP_SUPPORT / "Backups"
 CACHE = APP_SUPPORT / "Cache"
 # Decrypted copies of backup databases while a backup is open. Wiped on every start.
@@ -30,11 +47,11 @@ if "PHONEHARBOR_HOME" in os.environ:  # demo mode and tests: never write into th
     DEFAULT_DATA_EXPORT = APP_SUPPORT / "Exports/Data"
     DEFAULT_CONVERT_EXPORT = APP_SUPPORT / "Exports/Converted"
 else:
-    DEFAULT_PHOTO_EXPORT = HOME / "Pictures/PhoneHarbor"
-    DEFAULT_MESSAGES_EXPORT = HOME / "Documents/PhoneHarbor Messages"
-    DEFAULT_WHATSAPP_EXPORT = HOME / "Documents/PhoneHarbor WhatsApp"
-    DEFAULT_DATA_EXPORT = HOME / "Documents/PhoneHarbor Exports"
-    DEFAULT_CONVERT_EXPORT = HOME / "Pictures/PhoneHarbor Converted"
+    DEFAULT_PHOTO_EXPORT = HOME / "Pictures/PhoneExport"
+    DEFAULT_MESSAGES_EXPORT = HOME / "Documents/PhoneExport Messages"
+    DEFAULT_WHATSAPP_EXPORT = HOME / "Documents/PhoneExport WhatsApp"
+    DEFAULT_DATA_EXPORT = HOME / "Documents/PhoneExport Exports"
+    DEFAULT_CONVERT_EXPORT = HOME / "Pictures/PhoneExport Converted"
 
 
 def ensure_dirs() -> None:

@@ -1,14 +1,14 @@
-"""PhoneHarbor from the Terminal (for scripts and automation).
+"""PhoneExport from the Terminal (for scripts and automation).
 
-    phoneharbor devices                       list connected iPhones
-    phoneharbor info [--device UDID]          battery, storage, check-up
-    phoneharbor backup [--device UDID] [--force]
-    phoneharbor sample-backup [--device UDID] small read-only backup (data and chats, a few photos)
-    phoneharbor backups                       every backup PhoneHarbor knows
-    phoneharbor export  [--backup latest|PATH] [--what contacts,calls,...] [--chats] [--pdf] [--to DIR]
-    phoneharbor chats   [--backup ...] --app messages|whatsapp|whatsapp_business [--pdf] [--to DIR]
-    phoneharbor recover [--backup ...] --source messages|whatsapp|notes|calls
-    phoneharbor photos  [--device UDID] --to DIR [--heic-to-jpeg]
+    phoneexport devices                       list connected iPhones
+    phoneexport info [--device UDID]          battery, storage, check-up
+    phoneexport backup [--device UDID] [--force]
+    phoneexport sample-backup [--device UDID] small read-only backup (data and chats, a few photos)
+    phoneexport backups                       every backup PhoneExport knows
+    phoneexport export  [--backup latest|PATH] [--what contacts,calls,...] [--chats] [--pdf] [--to DIR]
+    phoneexport chats   [--backup ...] --app messages|whatsapp|whatsapp_business [--pdf] [--to DIR]
+    phoneexport recover [--backup ...] --source messages|whatsapp|notes|calls
+    phoneexport photos  [--device UDID] --to DIR [--heic-to-jpeg]
 
 Encrypted backups: set PHONEHARBOR_BACKUP_PASSWORD, or type the password when asked (it is not shown or saved).
 Add --json to most commands for machine-readable output.
@@ -75,7 +75,7 @@ async def _device(args: argparse.Namespace):
     if not devices:
         raise SystemExit("No iPhone found. Connect it with a cable and unlock it.")
     if not ready:
-        raise SystemExit(f"The iPhone does not trust this {PC} yet. Open PhoneHarbor and click Trust this {PC}.")
+        raise SystemExit(f"The iPhone does not trust this {PC} yet. Open PhoneExport and click Trust this {PC}.")
     return dm, ready[0]
 
 
@@ -100,7 +100,7 @@ async def _pick_backup(which: str) -> Path:
         return known_backup_folder(which)
     found = [b for b in (await list_backups())["backups"] if b["complete"]]
     if not found:
-        raise SystemExit(f"No finished backup on this {PC} yet. Run: phoneharbor backup")
+        raise SystemExit(f"No finished backup on this {PC} yet. Run: phoneexport backup")
     return Path(found[0]["path"])
 
 
@@ -238,7 +238,7 @@ async def cmd_photos(args):
 
 
 def main(argv: Optional[list[str]] = None) -> None:
-    ap = argparse.ArgumentParser(prog="phoneharbor", description=f"PhoneHarbor: your iPhone, on your {PC}.")
+    ap = argparse.ArgumentParser(prog="phoneexport", description=f"PhoneExport: your iPhone, on your {PC}.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def add(name, fn, help_):
@@ -255,10 +255,10 @@ def main(argv: Optional[list[str]] = None) -> None:
     p = add("export", cmd_export, "export data from a backup")
     p.add_argument("--backup", default="latest"); p.add_argument("--what", default="all")
     p.add_argument("--chats", action="store_true", help="also Messages and WhatsApp (with --what all)")
-    p.add_argument("--pdf", action="store_true"); p.add_argument("--to", default=str(Path.home() / "Documents/PhoneHarbor Exports"))
+    p.add_argument("--pdf", action="store_true"); p.add_argument("--to", default=str(Path.home() / "Documents/PhoneExport Exports"))
     p = add("chats", cmd_chats, "export Messages or WhatsApp chats")
     p.add_argument("--backup", default="latest"); p.add_argument("--app", default="messages", choices=["messages", "whatsapp", "whatsapp_business"])
-    p.add_argument("--pdf", action="store_true"); p.add_argument("--to", default=str(Path.home() / "Documents/PhoneHarbor Messages"))
+    p.add_argument("--pdf", action="store_true"); p.add_argument("--to", default=str(Path.home() / "Documents/PhoneExport Messages"))
     p = add("recover", cmd_recover, "look for deleted text in a backup")
     p.add_argument("--backup", default="latest"); p.add_argument("--source", default="messages", choices=["messages", "whatsapp", "notes", "calls"])
     p = add("photos", cmd_photos, "copy the camera roll to a folder")

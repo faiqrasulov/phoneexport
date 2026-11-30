@@ -69,7 +69,7 @@ def test_unplugged_drive(mods):
         letter = next(c for c in "ZYXWVUTSRQPONMLKJIHGFED" if not Path(f"{c}:\\").exists())
         gone = Path(f"{letter}:\\") / backups.FOLDER_ON_DRIVE
     else:
-        gone = Path("/Volumes/PhoneHarborTestDriveThatIsNotThere") / backups.FOLDER_ON_DRIVE
+        gone = Path("/Volumes/PhoneExportTestDriveThatIsNotThere") / backups.FOLDER_ON_DRIVE
     d = backups.describe_location(gone)
     assert not d["connected"] and "not connected" in d["warning"]
     from phoneharbor.errors import UserFacingError

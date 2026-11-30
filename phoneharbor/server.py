@@ -137,7 +137,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         sessions.close_all()
         await devices.close_all()
 
-    app = FastAPI(title="PhoneHarbor", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="PhoneExport", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.token = token
     app.state.jobs = jobs
     asset_tag = f"{__version__}-{secrets.token_hex(4)}"  # new per launch so the window never shows stale CSS/JS
@@ -179,11 +179,11 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     # ---------------- interface
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request):
-        # The page carries the token, so it is only given to the window PhoneHarbor opened (its address holds the
+        # The page carries the token, so it is only given to the window PhoneExport opened (its address holds the
         # token). Before, any program on this computer could load "/" and read the token out of it.
         if not _token_ok(request.query_params.get("t")):
-            return HTMLResponse("<!doctype html><meta charset=utf-8><title>PhoneHarbor</title><body style='font:15px "
-                                "-apple-system,Segoe UI,sans-serif;padding:40px'>Open PhoneHarbor from its app icon.</body>",
+            return HTMLResponse("<!doctype html><meta charset=utf-8><title>PhoneExport</title><body style='font:15px "
+                                "-apple-system,Segoe UI,sans-serif;padding:40px'>Open PhoneExport from its app icon.</body>",
                                 status_code=403)
         page = (STATIC / "index.html").read_text(encoding="utf-8")
         return page.replace("__PH_TOKEN__", token).replace("__PH_DEMO__", "true" if demo else "false").replace(
@@ -206,7 +206,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
         except AppleDevicesMissing:  # Windows without Apple Devices / iTunes: the window shows how to fix it
             return {"devices": [], "demo": demo, "needs_apple_devices": True}
 
-    # ---------------- PhoneHarbor Pro
+    # ---------------- PhoneExport Pro
     @app.get("/api/licence")
     async def licence_status():
         return licence.status()
@@ -358,8 +358,8 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
             settings.set_backup_root(None)
         else:
             root = Path(body.path).expanduser()
-            if root.name != backups.FOLDER_ON_DRIVE and root != paths.BACKUPS:
-                root = root / backups.FOLDER_ON_DRIVE  # keep backups in their own folder on the chosen drive
+            if root.name not in (backups.FOLDER_ON_DRIVE, backups.LEGACY_FOLDER_ON_DRIVE) and root != paths.BACKUPS:
+                root = backups.drive_folder(root)  # keep backups in their own folder on the chosen drive
             await asyncio.to_thread(backups.check_location, root)
             settings.set_backup_root(None if root == paths.BACKUPS else root)
         return await backup_location()
@@ -719,7 +719,7 @@ def create_app(demo: bool = False, token: Optional[str] = None) -> FastAPI:
     async def choose_folder():
         from . import dialogs
 
-        return {"path": await asyncio.to_thread(dialogs.choose_folder, "Choose where PhoneHarbor should save files")}
+        return {"path": await asyncio.to_thread(dialogs.choose_folder, "Choose where PhoneExport should save files")}
 
     @app.post("/api/backups/delete")
     async def delete_backup(body: PathBody):

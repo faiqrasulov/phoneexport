@@ -1,5 +1,5 @@
-"""Open/choose dialogs. Inside the PhoneHarbor window they are the app's own panels (they always
-come to the front); when PhoneHarbor runs in a browser they fall back to an AppleScript dialog on a Mac
+"""Open/choose dialogs. Inside the PhoneExport window they are the app's own panels (they always
+come to the front); when PhoneExport runs in a browser they fall back to an AppleScript dialog on a Mac
 and to the standard Windows chooser on Windows."""
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _osascript(script: str) -> str:
     if proc.returncode != 0:
         if CANCELLED in proc.stderr:
             return ""
-        raise UserFacingError("macOS did not show the file chooser. Open PhoneHarbor from Applications and try again"
+        raise UserFacingError("macOS did not show the file chooser. Open PhoneExport from Applications and try again"
                               f" ({proc.stderr.strip()[:120] or 'no answer'}).")
     return proc.stdout
 

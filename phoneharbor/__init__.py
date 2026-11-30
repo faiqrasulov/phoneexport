@@ -1,2 +1,2 @@
-"""PhoneHarbor: a small, private iPhone manager for macOS and Windows."""
-__version__ = "0.5.0"
+"""PhoneExport: a small, private iPhone manager for macOS and Windows."""
+__version__ = "0.6.0"

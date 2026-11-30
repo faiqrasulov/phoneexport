@@ -58,7 +58,7 @@ KIND_LABELS = {
     "voicememos": "Voice Memos", "calendar": "Calendar", "safari_history": "Safari history",
     "safari_bookmarks": "Safari bookmarks", "reminders": "Reminders", "places": "Places", "health": "Health",
 }
-# HealthKit quantity types (raw values) PhoneHarbor summarises per day
+# HealthKit quantity types (raw values) PhoneExport summarises per day
 HEALTH_TYPES = {7: "steps", 8: "distance", 10: "active_energy", 12: "flights", 5: "heart_rate"}
 REMINDERS_DOMAIN = "AppDomainGroup-group.com.apple.reminders"
 UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -793,10 +793,10 @@ class DataSession:
                      else f"<div class=tile style='opacity:.55'>{icon_svg(SECTION_ICONS.get(t, 'data'), 44)}<div><b>{html.escape(t)}</b><span>{html.escape(line)}</span></div></div>")
                     for t, link, line in tiles
                 )
-                + f"</div><p style='margin-top:24px;color:#5b6773;font-size:13px'>Made by PhoneHarbor on this {system.PC}. "
+                + f"</div><p style='margin-top:24px;color:#5b6773;font-size:13px'>Made by PhoneExport on this {system.PC}. "
                 "Open any section; everything works offline.</p>"
             )
-            (out / "index.html").write_text(_page(f"{self.device_name} – iPhone archive", "Everything PhoneHarbor found in this backup", body, icon="data"), encoding="utf-8")
+            (out / "index.html").write_text(_page(f"{self.device_name} – iPhone archive", "Everything PhoneExport found in this backup", body, icon="data"), encoding="utf-8")
         return {"folder": str(out), "counts": counts, "sections": len([t for t in tiles if t[1]])}
 
     def _export_contacts(self, folder: Path) -> tuple[int, Optional[str]]:
@@ -897,7 +897,7 @@ class DataSession:
             return 0, None
         folder.mkdir(parents=True, exist_ok=True)
         now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PhoneHarbor//EN", "CALSCALE:GREGORIAN"]
+        lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PhoneExport//EN", "CALSCALE:GREGORIAN"]
         for e in items:
             if not e["start"]:
                 continue
@@ -953,7 +953,7 @@ class DataSession:
         pts = "".join(f'<wpt lat="{p["lat"]}" lon="{p["lon"]}"><name>{html.escape(p["file"])}</name>'
                       + (f"<time>{datetime.fromisoformat(p['time']).astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}</time>" if p["time"] else "")
                       + "</wpt>" for p in items)
-        (folder / "places.gpx").write_text(f'<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="PhoneHarbor" '
+        (folder / "places.gpx").write_text(f'<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="PhoneExport" '
                                            f'xmlns="http://www.topografix.com/GPX/1/1">{pts}</gpx>', encoding="utf-8")
         rows = [[_fmt(p["time"]), p["file"], f"{p['lat']}, {p['lon']}"] for p in items]
         body = ("<p>Open <b>places.kml</b> in Google Earth or Google My Maps, or <b>places.gpx</b> in any map app.</p>"

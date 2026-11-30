@@ -1,4 +1,4 @@
-/* PhoneHarbor's own icon set: gradient tiles with white line glyphs, an iPhone illustration and ring gauges.
+/* PhoneExport's own icon set: gradient tiles with white line glyphs, an iPhone illustration and ring gauges.
    All original artwork drawn as SVG (no images from other apps). */
 "use strict";
 const PH_ICONS = {
@@ -50,7 +50,7 @@ function icon(name, size = 32) {
     <rect x="0.5" y="0.5" width="23" height="11" rx="6" fill="#fff" opacity=".13"/>
     <g fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" transform="translate(1.2 1.2) scale(.9)">${ic.d}</g></svg>`;
 }
-/* An iPhone illustration with PhoneHarbor's harbour waves on the screen. `dim` = not connected. */
+/* An iPhone illustration with a wave wallpaper on the screen. `dim` = not connected. */
 function deviceArt(label = "", dim = false, width = 150, wall = null) {
   const id = `phd${++_phIconId}`;
   if (wall && !dim) return deviceArtWall(id, label, width, wall);

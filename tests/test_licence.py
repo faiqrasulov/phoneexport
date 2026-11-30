@@ -1,4 +1,4 @@
-"""PhoneHarbor Pro: the beta switch, the lock on Pro actions, and key activation (Polar's answers simulated)."""
+"""PhoneExport Pro: the beta switch, the lock on Pro actions, and key activation (Polar's answers simulated)."""
 import io
 import os
 import shutil
@@ -38,7 +38,7 @@ def test_beta_unlocks_everything(lic, monkeypatch):
 def test_free_version_asks_for_pro(lic):
     with pytest.raises(lic.ProNeeded) as e:
         lic.require("transfer")
-    assert "Phone-to-phone transfer is part of PhoneHarbor Pro" in str(e.value) and lic.PRICE in str(e.value)
+    assert "Phone-to-phone transfer is part of PhoneExport Pro" in str(e.value) and lic.PRICE in str(e.value)
 
 
 def test_activate_and_remove_a_key(lic, monkeypatch):

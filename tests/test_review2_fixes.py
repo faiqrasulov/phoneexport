@@ -187,7 +187,7 @@ def test_journal_is_folded_in(home):
     m.close()
     with open(backup / "Manifest.plist", "wb") as fh:
         plistlib.dump({"IsEncrypted": False}, fh)
-    work = home / "reader-work"  # (not "work": macOS names are case-insensitive and PhoneHarbor has "Work")
+    work = home / "reader-work"  # (not "work": macOS names are case-insensitive and PhoneExport has "Work")
     work.mkdir()
     reader = BackupReader(backup, work)
     out = work / "sms.db"

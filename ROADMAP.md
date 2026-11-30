@@ -1,8 +1,8 @@
-# PhoneHarbor roadmap
+# PhoneExport roadmap
 
-What PhoneHarbor does today, what comes next, and what it will never do.
+What PhoneExport does today, what comes next, and what it will never do.
 
-PhoneHarbor talks to the iPhone through Apple's own connection service (`usbmuxd`, the one Finder and Apple
+PhoneExport talks to the iPhone through Apple's own connection service (`usbmuxd`, the one Finder and Apple
 Devices use), by way of the open-source **pymobiledevice3** library (GPL-3.0).
 
 Risk levels: **Read** = only reads the phone or a backup. **Write** = changes the phone; needs a clear
@@ -47,7 +47,7 @@ confirmation screen and testing on a spare iPhone first.
 
 | Feature | Notes |
 |---|---|
-| Restore a backup from inside PhoneHarbor | Finder / Apple Devices can already restore PhoneHarbor's backups |
+| Restore a backup from inside PhoneExport | Finder / Apple Devices can already restore PhoneExport's backups |
 | Photos, music and books to the iPhone | Apple's media sync protocol; hardest item |
 | Install your own .ipa | `installation_proxy` |
 | Configuration profiles: list, install, remove | `mobile_config` |
@@ -56,10 +56,10 @@ confirmation screen and testing on a spare iPhone first.
 
 | Feature | Why |
 |---|---|
-| iCloud backup download, App Store downloads | would mean handling Apple ID passwords inside PhoneHarbor |
+| iCloud backup download, App Store downloads | would mean handling Apple ID passwords inside PhoneExport |
 | Android, WhatsApp iPhone → Android | a separate product; high risk of losing chats |
 
 ## Never
 
-PhoneHarbor works with phones you own and can unlock. It will not remove Activation Lock or an Apple ID,
+PhoneExport works with phones you own and can unlock. It will not remove Activation Lock or an Apple ID,
 remove a screen passcode, bypass Screen Time, or carrier-unlock a phone.

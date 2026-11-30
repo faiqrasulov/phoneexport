@@ -529,7 +529,7 @@ class WhatsAppSession(ChatSession):
         self.cols = {t: {r[1] for r in self.db.execute(f"PRAGMA table_info({t})")}
                      for t in ("ZWAMESSAGE", "ZWACHATSESSION", "ZWAMEDIAITEM", "ZWAGROUPMEMBER", "ZWAPROFILEPUSHNAME")}
         if not self.cols["ZWAMESSAGE"] or not self.cols["ZWACHATSESSION"]:
-            raise UserFacingError(f"This version of {self.label} stores chats in a format PhoneHarbor does not know yet.")
+            raise UserFacingError(f"This version of {self.label} stores chats in a format PhoneExport does not know yet.")
         self.push_names: dict[str, str] = {}
         if {"ZJID", "ZPUSHNAME"} <= self.cols["ZWAPROFILEPUSHNAME"]:
             self.push_names = {j: n for j, n in self.db.execute("SELECT ZJID, ZPUSHNAME FROM ZWAPROFILEPUSHNAME") if j and n}
@@ -739,7 +739,7 @@ def render_index_html(label: str, device: str, rows: list[tuple[dict[str, Any], 
     return (
         "<!doctype html><meta charset=utf-8>"
         f"<title>{html.escape(label)} from {html.escape(device)}</title><style>{_CSS}</style>"
-        f"<header><h1>{html.escape(label)} from {html.escape(device)}</h1><p>{len(rows)} conversations · exported by PhoneHarbor</p></header>"
+        f"<header><h1>{html.escape(label)} from {html.escape(device)}</h1><p>{len(rows)} conversations · exported by PhoneExport</p></header>"
         f"<main><table><tr><th>Conversation</th><th>Messages</th><th>Last message</th></tr>{trs}</table></main>"
     )
 

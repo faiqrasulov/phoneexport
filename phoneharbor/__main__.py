@@ -1,4 +1,4 @@
-"""Start PhoneHarbor: a local server plus a native Mac window.
+"""Start PhoneExport: a local server plus a native Mac window.
 
     python -m phoneharbor            # app window
     python -m phoneharbor --demo     # sample iPhone, no phone needed
@@ -25,14 +25,14 @@ def _free_port() -> int:
 
 
 def _mac_identity(icon: Path) -> None:
-    """Show 'PhoneHarbor' and its icon in the menu bar and Dock instead of 'Python'."""
+    """Show 'PhoneExport' and its icon in the menu bar and Dock instead of 'Python'."""
     try:
         from AppKit import NSApplication, NSImage
         from Foundation import NSBundle
 
         info = NSBundle.mainBundle().infoDictionary()
         if info is not None:
-            info["CFBundleName"] = "PhoneHarbor"
+            info["CFBundleName"] = "PhoneExport"
         app = NSApplication.sharedApplication()
         if icon.exists():
             app.setApplicationIconImage_(NSImage.alloc().initWithContentsOfFile_(str(icon)))
@@ -41,11 +41,11 @@ def _mac_identity(icon: Path) -> None:
 
 
 def _windows_identity() -> None:
-    """Group the window under PhoneHarbor's own taskbar button and icon instead of Python's."""
+    """Group the window under PhoneExport's own taskbar button and icon instead of Python's."""
     try:
         import ctypes
 
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhoneHarbor")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhoneExport")
     except Exception:  # noqa: BLE001 - cosmetic only
         pass
 
@@ -64,7 +64,7 @@ def main() -> None:
         # Keep sample data away from real backups.
         from .system import app_support
 
-        os.environ["PHONEHARBOR_HOME"] = str(app_support(Path.home()).with_name("PhoneHarbor Demo"))
+        os.environ["PHONEHARBOR_HOME"] = str(app_support(Path.home()).with_name("PhoneExport Demo"))
 
     from . import paths
 
@@ -118,7 +118,7 @@ def main() -> None:
         _mac_identity(Path(__file__).parent / "static" / "icon.png")
     else:
         _windows_identity()
-    window = webview.create_window("PhoneHarbor" + (" (demo)" if demo else ""), url, width=1220, height=800, min_size=(940, 620))
+    window = webview.create_window("PhoneExport" + (" (demo)" if demo else ""), url, width=1220, height=800, min_size=(940, 620))
     window.events.loaded += lambda: _accept_dropped_files(window)
     webview.start()
     server.should_exit = True

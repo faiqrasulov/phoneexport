@@ -1,4 +1,4 @@
-"""Draw the PhoneHarbor icon and install a double-clickable PhoneHarbor.app.
+"""Draw the PhoneExport icon and install a double-clickable PhoneExport.app.
 
     .venv/bin/python tools/build_app.py [--dest /Applications]
 
@@ -36,19 +36,21 @@ def draw_icon(size: int = 1024) -> Image.Image:
     ImageDraw.Draw(mask).rounded_rectangle((int(s * .06), int(s * .06), int(s * .94), int(s * .94)), radius=int(s * .21), fill=255)
     img.paste(bg, (0, 0), mask)
     d = ImageDraw.Draw(img)
-    # phone outline
-    w = int(s * .03)
-    d.rounded_rectangle((int(s * .35), int(s * .19), int(s * .65), int(s * .70)), radius=int(s * .06), outline=(255, 255, 255, 255), width=w)
-    d.rounded_rectangle((int(s * .46), int(s * .235), int(s * .54), int(s * .255)), radius=int(s * .01), fill=(255, 255, 255, 255))
-    # harbour waves under the phone
-    for i, yy in enumerate((.78, .85)):
-        y = int(s * yy)
-        pts = []
-        for k in range(0, 41):
-            x = s * .2 + k * (s * .6 / 40)
-            import math
-            pts.append((x, y + math.sin(k / 40 * math.pi * 4) * s * .018))
-        d.line(pts, fill=(255, 255, 255, 230 - i * 70), width=int(s * .028), joint="curve")
+    white = (255, 255, 255, 255)
+    # the phone, a little left of centre
+    w = int(s * .034)
+    box = (int(s * .22), int(s * .20), int(s * .52), int(s * .80))
+    d.rounded_rectangle(box, radius=int(s * .065), outline=white, width=w)
+    d.rounded_rectangle((int(s * .335), int(s * .245), int(s * .405), int(s * .265)), radius=int(s * .01), fill=white)
+    # an arrow carrying things out of the phone: a gap in its edge, then a bold arrow to the right
+    y = int(s * .50)
+    gap = int(s * .075)
+    hole = (box[2] - w - 2, y - gap, box[2] + 2, y + gap)
+    img.paste(bg.crop(hole), hole[:2])  # the background gradient itself, so the gap shows no seam
+    shaft = int(s * .062)
+    d.rounded_rectangle((int(s * .37), y - shaft // 2, int(s * .66), y + shaft // 2), radius=shaft // 2, fill=white)
+    head = [(int(s * .62), y - int(s * .135)), (int(s * .80), y), (int(s * .62), y + int(s * .135))]
+    d.polygon(head, fill=white)
     return img
 
 
@@ -68,7 +70,7 @@ def build_icons() -> Path:
 
 
 def build_app(dest_dir: Path, icns: Path) -> Path:
-    app = dest_dir / "PhoneHarbor.app"
+    app = dest_dir / "PhoneExport.app"
     if app.exists():
         marker = app / "Contents" / "Resources" / "phoneharbor-launcher"
         if not marker.exists():
@@ -78,23 +80,23 @@ def build_app(dest_dir: Path, icns: Path) -> Path:
     (app / "Contents" / "Resources").mkdir()
     with open(app / "Contents" / "Info.plist", "wb") as fh:
         plistlib.dump({
-            "CFBundleName": "PhoneHarbor",
-            "CFBundleDisplayName": "PhoneHarbor",
+            "CFBundleName": "PhoneExport",
+            "CFBundleDisplayName": "PhoneExport",
             "CFBundleIdentifier": "local.phoneharbor.app",
             "CFBundleVersion": "0.1.0",
             "CFBundleShortVersionString": "0.1.0",
             "CFBundlePackageType": "APPL",
-            "CFBundleExecutable": "PhoneHarbor",
+            "CFBundleExecutable": "PhoneExport",
             "CFBundleIconFile": "AppIcon",
             "LSMinimumSystemVersion": "13.0",
             "NSHighResolutionCapable": True,
         }, fh)
     shutil.copy(icns, app / "Contents" / "Resources" / "AppIcon.icns")
     (app / "Contents" / "Resources" / "phoneharbor-launcher").write_text(str(ROOT))
-    launcher = app / "Contents" / "MacOS" / "PhoneHarbor"
+    launcher = app / "Contents" / "MacOS" / "PhoneExport"
     launcher.write_text(
         "#!/bin/zsh\n"
-        "# PhoneHarbor launcher: runs the project's own Python environment.\n"
+        "# PhoneExport launcher: runs the project's own Python environment.\n"
         f'cd "{ROOT}" || exit 1\n'
         f'exec "{ROOT}/.venv/bin/python" -m phoneharbor "$@"\n'
     )

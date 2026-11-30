@@ -33,7 +33,7 @@ from .models import marketing_name
 
 log = logging.getLogger(__name__)
 
-LABEL = "PhoneHarbor"
+LABEL = "PhoneExport"
 ANSWER_TIMEOUT = 25  # seconds to wait for the iPhone before giving a clear message instead of hanging
 
 
@@ -60,7 +60,7 @@ async def answer(coro, seconds: float = ANSWER_TIMEOUT):
         raise UserFacingError("The iPhone stopped answering. Unlock it, check the cable, and try again.") from exc
     except asyncio.CancelledError as exc:
         if not dropped(exc):
-            raise  # PhoneHarbor itself is stopping this work
+            raise  # PhoneExport itself is stopping this work
         raise UserFacingError(DROPPED) from exc
 CHUNK = 4 * 1024 * 1024
 

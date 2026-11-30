@@ -1,11 +1,11 @@
-# PhoneHarbor: handoff
+# PhoneExport: handoff
 
-The current state of PhoneHarbor. First written on 25 Nov 2026 for the Windows port; updated on 26 Nov 2026
+The current state of PhoneExport. First written on 25 Nov 2026 for the Windows port; updated on 26 Nov 2026
 after the port was done on a Windows PC (see "Windows port: done 26 Nov 2026" below).
 
-## What PhoneHarbor is
+## What PhoneExport is
 
-PhoneHarbor is an iPhone manager for the computer (Mac and Windows). It runs as a
+PhoneExport is an iPhone manager for the computer (Mac and Windows). It runs as a
 local server (FastAPI on 127.0.0.1, a new access token on every launch) shown in a native window (pywebview).
 It talks to the iPhone through pymobiledevice3.
 
@@ -26,7 +26,7 @@ health, other chat apps, recovering deleted text, every file), Music & Books, Tr
   - Not yet tested on a real phone: a complete backup, and reading Messages or WhatsApp from a real
     (encrypted) backup. That phone needs about 270 GB, so the test needs an external drive.
   - Transfer needs two phones and is untested.
-- Packaged Mac app: `python tools/package_mac.py` builds `dist/PhoneHarbor.app` and `dist/PhoneHarbor.dmg`
+- Packaged Mac app: `python tools/package_mac.py` builds `dist/PhoneExport.app` and `dist/PhoneExport.dmg`
   with PyInstaller. It is Apple silicon only and signed ad hoc, so another Mac blocks the first launch
   once; the fix is System Settings › Privacy & Security › Open Anyway.
 - Nothing writes to a phone except Transfer (restore). Restore needs a spare test phone and the user's
@@ -41,7 +41,7 @@ paths are unchanged (same commands as before, only moved there).
 |---|---|---|
 | iPhone connection | usbmuxd, built into macOS | Apple Devices (Microsoft Store) or iTunes. If neither is running, the Connect screen says "One free app first" with a **Get Apple Devices** button (the UX improvement of this change) |
 | Window | pywebview with WebKit | pywebview with WebView2: opens and draws the page (checked) |
-| Folders (`paths.py`) | `~/Library/Application Support`, `~/Library/Logs` | `%LOCALAPPDATA%\PhoneHarbor` (log file inside it) |
+| Folders (`paths.py`) | `~/Library/Application Support`, `~/Library/Logs` | `%LOCALAPPDATA%\PhoneExport` (log file inside it) |
 | Apple's own backups | Finder's `MobileSync/Backup` | `%USERPROFILE%\Apple\MobileSync\Backup` (Apple Devices) or `%APPDATA%\Apple Computer\MobileSync\Backup` (iTunes), whichever exists |
 | Drives (`backups.py`) | `diskutil`, `/Volumes`, `du` | `psutil` + the volume label/file system from Windows; any drive letter other than the Windows drive counts as external |
 | Delete backup | macOS Trash | Recycle Bin (`send2trash`). Open Messages/data views of that backup are closed first, because Windows can't move open files |
@@ -52,7 +52,7 @@ paths are unchanged (same commands as before, only moved there).
 | Copies | APFS clones | plain copies |
 | Show in Finder / Add to Mac Contacts | `open -R`, `open -a Contacts` | File Explorer `/select,`; `.vcf` opens in the PC's contacts app (usually Outlook) |
 | Words on screen | Mac, Finder, Trash | PC, File Explorer, Recycle Bin, Apple Devices (`ON_MAC`, `PC`, `FILES`, `BIN`, `APPLE_APP` at the top of `app.js`) |
-| Packaging | `tools/package_mac.py` | `tools/package_windows.py`: `dist\PhoneHarbor\PhoneHarbor.exe` (~180 MB folder) + `dist\PhoneHarbor-windows.zip` |
+| Packaging | `tools/package_mac.py` | `tools/package_windows.py`: `dist\PhoneExport\PhoneExport.exe` (~180 MB folder) + `dist\PhoneExport-windows.zip` |
 
 Why PyAV and not ffmpeg.exe: some company PCs block every program IT has not approved (AppLocker),
 including a bundled ffmpeg.exe. Python's own libraries still load, so PyAV works there and in the
@@ -112,14 +112,14 @@ All confirmed findings are fixed and covered by `tests/test_review2_fixes.py` (7
   the previous one; the Pro key label is "Mac · XXXX"/"Windows PC · XXXX", never the computer's name; backup sizes
   in GB/MB/KB (never "0 GB").
 
-## PhoneHarbor Pro (built 26 Nov 2026, switched off during the beta)
+## PhoneExport Pro (built 26 Nov 2026, switched off during the beta)
 
 - `phoneharbor/licence.py`: `BETA = True` keeps everything free. At launch set `BETA = False` and fill in
   `POLAR_ORG_ID` and `BUY_URL` (Polar shop). Price `$24` once; beta testers `$15` (a Polar discount code).
 - Free: check-up, backups, photos, apps, and looking through chats and data on screen. Pro: saving/exporting
   chats and data, contacts hand-off, files from backups and apps, recovered text, other chat apps, transfer,
   converter, music and books. The 11 Pro routes in `server.py` call `licence.require(...)`; the server answers
-  402 `needs_pro`, and the window shows a "PhoneHarbor Pro" screen with Get Pro / I have a key.
+  402 `needs_pro`, and the window shows a "PhoneExport Pro" screen with Get Pro / I have a key.
 - Keys: Polar licence keys. The app calls Polar only when a key is typed (`/v1/customer-portal/license-keys/activate`,
   no token, no server of ours) or removed (`/deactivate`); after that Pro works offline. Set an activation limit
   (e.g. 3 computers) on the Polar product. GPL: anyone can remove the lock from the source; buyers pay for the
@@ -191,7 +191,7 @@ From a design review against other iPhone managers (all findings fixed, then a b
   chat…"; photos shown in the conversation via `GET /api/messages/{sid}/image` (`ChatSession.image_preview`: own
   domain only, Messages only under `Library/SMS/`, pictures only; the full-size original is deleted once the small
   copy exists; per-picture locks; its own 2-thread pool so chats keep opening).
-- **Folder names**: `friendlyPath` ("Pictures › PhoneHarbor"), full path on hover; needs `home` from `/api/about`.
+- **Folder names**: `friendlyPath` ("Pictures › PhoneExport"), full path on hover; needs `home` from `/api/about`.
 - **Your data**: categories down the left (`.data-cats`, a row of buttons under 1000 px), tools apart, "Export
   everything…" dialog, "Save to" line kept for single exports.
 - **Photos**: newest first with month headings; dates come from the Photos library (`device.library_facts`, also
@@ -208,14 +208,33 @@ On the Windows PC: 101 tests pass; demo mode looked at 1220×800 (Overview, What
 Photos by month, Your data, Transfer tiles, Ctrl+K search) and the real window opens with `/?t=…`. Fixed: the sidebar
 was 9 px too tall with Segoe UI (scroll bar, Converter cut off) → `html[data-os="windows"] nav{gap:1px}` (app.js sets
 `data-os`), Mac unchanged; the two new Viber transfer tests now use `_roomy_disk`; the node test reads UTF-8.
-`dist\PhoneHarbor-windows.zip` rebuilt as 0.5.0 and uploaded to the v0.5.0 release.
+`dist\PhoneExport-windows.zip` rebuilt as 0.5.0 and uploaded to the v0.5.0 release.
+
+## Renamed to PhoneExport (version 0.6.0, 30 Nov 2026)
+
+The old name's .com was resold for $2,997, so the app is now **PhoneExport** (phoneexport.com was unregistered).
+- Every name on screen, in the packages (`PhoneExport.app`, `PhoneExport.dmg`, `PhoneExport-windows.zip`), the window,
+  the export folders (`Pictures/PhoneExport`, `Documents/PhoneExport Messages`…) and the logs uses the new name.
+- **Old data is taken over, never lost** (`paths.take_over_old_folder`): on first launch `Application Support/PhoneHarbor`
+  (Windows: `%LOCALAPPDATA%\PhoneHarbor`) is renamed to `…/PhoneExport`; if that fails, the old folder stays in use.
+  On drives, an existing `PhoneHarbor Backups` folder is reused (`backups.drive_folder`) so backups stay incremental.
+- Kept on purpose: the Python package `phoneharbor`, the Mac bundle id `local.phoneharbor.app` (keeps permissions such as
+  Full Disk Access), the `PHONEHARBOR_*` environment variables, the sample-backup marker `PhoneHarbor Sample.json`
+  (old sample backups must stay read-only), and the hidden work folders.
+- New icon (drawn in `tools/build_app.py`): the phone with an arrow carrying things out of it.
+- `bin/phoneexport` is the command-line tool (`bin/phoneharbor` still works). Tests never touch the real app folders
+  (`tests/conftest.py`).
+- **Windows PC:** run `git fetch && git reset --hard origin/main` (history was cleaned on 29 Nov), then
+  `tools\package_windows.py` and upload `dist\PhoneExport-windows.zip` to the latest release. Until then the website's
+  Windows button points at the 0.5.0 build, which still opens as PhoneHarbor.
 
 ## Releases
 
 - v0.1.0 (25 Nov) to v0.5.0 (26 Nov) on the GitHub releases page. **v0.5.0** (Latest) has both
-  `PhoneHarbor.dmg` (Mac, Apple silicon) and `PhoneHarbor-windows.zip`. Keep those two file names: the website's
+  `PhoneExport.dmg` (Mac, Apple silicon) and `PhoneExport-windows.zip`. Keep those two file names: the website's
   buttons link to `releases/latest/download/<name>`.
-- Website: the `gh-pages` branch (plain HTML), live at https://faiqrasulov.github.io/phoneharbor/. Change its
+- Website: the `gh-pages` branch (plain HTML), live at https://faiqrasulov.github.io/phoneexport/ (phoneexport.com once
+  the domain is bought and connected). Change its
   version number and file sizes when a new version is released.
 - Open source since 29 Nov 2026 under GPL-3.0-or-later (pymobiledevice3 is GPL-3.0).
 
@@ -232,4 +251,4 @@ was 9 px too tall with Segoe UI (scroll bar, Converter cut off) → `html[data-o
 - **Open and look at every changed screen at the real window size before saying it's done.**
 - Never write to a phone without explicit confirmation and a spare device.
 - Never handle anyone's passwords; people type them into the app or into OS dialogs.
-- pymobiledevice3 is GPL-3.0, so PhoneHarbor is GPL-3.0-or-later too (see LICENSE).
+- pymobiledevice3 is GPL-3.0, so PhoneExport is GPL-3.0-or-later too (see LICENSE).

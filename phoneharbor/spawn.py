@@ -1,6 +1,6 @@
 """Run one of Apple's command-line tools as its own process ("disclaimed"), the way Terminal starts programs.
 
-Why: when PhoneHarbor is opened from Applications, macOS treats the app as responsible for every tool it
+Why: when PhoneExport is opened from Applications, macOS treats the app as responsible for every tool it
 starts. In that state Apple's video decoder service refused to work for avconvert ("The operation could not
 be completed") on iPhone HEVC videos, although the identical command worked from Terminal. Disclaiming
 responsibility makes the tool stand on its own, exactly like a Terminal launch.
@@ -63,10 +63,10 @@ def run(cmd: list[str], env: dict[str, str], timeout: Optional[float] = None) ->
 def run_as_job(cmd: list[str], work, timeout: float = 4 * 3600, tick=None) -> subprocess.CompletedProcess:
     """Run a tool as its own one-off launchd job in the user's session, then remove the job.
 
-    Why: inside PhoneHarbor opened from Applications, Apple's video decoder service refused to work for
+    Why: inside PhoneExport opened from Applications, Apple's video decoder service refused to work for
     avconvert on iPhone HDR/HEVC videos, even with responsibility disclaimed; started as a separate
     launchd job (outside the app's process group) the same command converts them. The job runs without
-    the app's file permissions, so callers hand it files inside PhoneHarbor's own work folder.
+    the app's file permissions, so callers hand it files inside PhoneExport's own work folder.
     """
     import plistlib
     import re

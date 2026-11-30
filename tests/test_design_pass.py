@@ -79,12 +79,12 @@ def test_friendly_folder_names():
 const state = { about: null };
 const out = [];
 state.about = { home: "/Users/ann" };
-out.push(friendlyPath("/Users/ann/Pictures/PhoneHarbor/2026-11-26"));
+out.push(friendlyPath("/Users/ann/Pictures/PhoneExport/2026-11-26"));
 out.push(friendlyPath("/Users/ann/Projects/a/b/c/Exports/Messages"));
-out.push(friendlyPath("/Volumes/Backup Drive/PhoneHarbor"));
+out.push(friendlyPath("/Volumes/Backup Drive/PhoneExport"));
 out.push(friendlyPath("/Users/annabel/Pictures"));
 state.about = { home: "C:\\\\Users\\\\Ann" };
-out.push(friendlyPath("c:\\\\users\\\\ann\\\\Documents\\\\PhoneHarbor"));
+out.push(friendlyPath("c:\\\\users\\\\ann\\\\Documents\\\\PhoneExport"));
 out.push(friendlyPath("D:\\\\Backups"));
 console.log(JSON.stringify(out));
 """
@@ -92,6 +92,6 @@ console.log(JSON.stringify(out));
     assert r.returncode == 0, r.stderr
     import json
 
-    assert json.loads(r.stdout) == ["Pictures › PhoneHarbor › 2026-11-26", "Projects › … › Exports › Messages",
-                                    "Backup Drive › PhoneHarbor", "Users › annabel › Pictures",
-                                    "Documents › PhoneHarbor", "D: › Backups"]
+    assert json.loads(r.stdout) == ["Pictures › PhoneExport › 2026-11-26", "Projects › … › Exports › Messages",
+                                    "Backup Drive › PhoneExport", "Users › annabel › Pictures",
+                                    "Documents › PhoneExport", "D: › Backups"]

@@ -1,6 +1,6 @@
-"""Build a standalone PhoneHarbor for Windows that runs without this project folder or Python installed.
+"""Build a standalone PhoneExport for Windows that runs without this project folder or Python installed.
 
-    .venv\\Scripts\\python tools\\package_windows.py     # → dist\\PhoneHarbor\\PhoneHarbor.exe and dist\\PhoneHarbor-windows.zip
+    .venv\\Scripts\\python tools\\package_windows.py     # → dist\\PhoneExport\\PhoneExport.exe and dist\\PhoneExport-windows.zip
 
 The program is not signed with a code-signing certificate. On another PC, Windows SmartScreen shows
 "Windows protected your PC" the first time: click More info › Run anyway (once). Company PCs that only
@@ -25,10 +25,10 @@ WORK = ROOT / "build" / "pyinstaller-win"
 
 
 def build_ico() -> Path:
-    """PhoneHarbor's icon (static/icon.png) as a Windows .ico with the usual sizes."""
+    """PhoneExport's icon (static/icon.png) as a Windows .ico with the usual sizes."""
     from PIL import Image
 
-    ico = WORK / "PhoneHarbor.ico"
+    ico = WORK / "PhoneExport.ico"
     ico.parent.mkdir(parents=True, exist_ok=True)
     with Image.open(ROOT / "phoneharbor" / "static" / "icon.png") as im:
         im.convert("RGBA").save(ico, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
@@ -37,11 +37,11 @@ def build_ico() -> Path:
 
 def main() -> None:
     ico = build_ico()
-    shutil.rmtree(DIST / "PhoneHarbor", ignore_errors=True)
+    shutil.rmtree(DIST / "PhoneExport", ignore_errors=True)
     static = f"{ROOT / 'phoneharbor' / 'static'}{os.pathsep}phoneharbor/static"
     args = [
         sys.executable, "-m", "PyInstaller", str(ROOT / "tools" / "app_entry.py"),
-        "--name", "PhoneHarbor", "--windowed", "--noconfirm", "--clean",
+        "--name", "PhoneExport", "--windowed", "--noconfirm", "--clean",
         "--icon", str(ico),
         "--distpath", str(DIST), "--workpath", str(WORK), "--specpath", str(WORK),
         "--paths", str(ROOT),
@@ -60,12 +60,12 @@ def main() -> None:
         "--exclude-module", "pytest", "--exclude-module", "IPython", "--exclude-module", "numpy",
     ]
     subprocess.run(args, check=True, cwd=ROOT)
-    folder = DIST / "PhoneHarbor"
-    zip_base = DIST / "PhoneHarbor-windows"
+    folder = DIST / "PhoneExport"
+    zip_base = DIST / "PhoneExport-windows"
     Path(f"{zip_base}.zip").unlink(missing_ok=True)
-    shutil.make_archive(str(zip_base), "zip", DIST, "PhoneHarbor")
+    shutil.make_archive(str(zip_base), "zip", DIST, "PhoneExport")
     size_mb = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()) / 1e6
-    print(f"Built {folder / 'PhoneHarbor.exe'} ({size_mb:.0f} MB) and {zip_base}.zip (version {__version__}).")
+    print(f"Built {folder / 'PhoneExport.exe'} ({size_mb:.0f} MB) and {zip_base}.zip (version {__version__}).")
 
 
 if __name__ == "__main__":

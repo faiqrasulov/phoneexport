@@ -49,7 +49,7 @@ def set_backup_root(path: Path | None) -> None:
 
 
 def known_backup_roots() -> list[Path]:
-    """Every folder PhoneHarbor has backed up to, so old backups on an external drive stay listed."""
+    """Every folder PhoneExport has backed up to, so old backups on an external drive stay listed."""
     roots = [paths.BACKUPS] + [Path(p) for p in load().get("backup_dirs", [])]
     seen: list[Path] = []
     for r in roots:

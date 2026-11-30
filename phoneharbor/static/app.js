@@ -1,8 +1,8 @@
-/* PhoneHarbor interface. Plain JS, no build step. All device/backup text is escaped before display. */
+/* PhoneExport interface. Plain JS, no build step. All device/backup text is escaped before display. */
 "use strict";
 const TOKEN = document.querySelector('meta[name="ph-token"]').content;
 const DEMO = document.querySelector('meta[name="ph-demo"]').content === "true";
-// words for the computer PhoneHarbor runs on
+// words for the computer PhoneExport runs on
 const ON_MAC = (document.querySelector('meta[name="ph-os"]') || {}).content !== "windows";
 const PC = ON_MAC ? "Mac" : "PC";  // "this Mac" / "this PC"
 const FILES = ON_MAC ? "Finder" : "File Explorer";
@@ -30,7 +30,7 @@ async function api(path, opts = {}) {
   return data;
 }
 const post = (path, body = {}) => api(path, { method: "POST", body });
-/* "Pictures › PhoneHarbor › 2026-11-26" instead of /Users/name/Pictures/PhoneHarbor/2026-11-26 (full path on hover) */
+/* "Pictures › PhoneExport › 2026-11-26" instead of /Users/name/Pictures/PhoneExport/2026-11-26 (full path on hover) */
 function friendlyPath(p) {
   if (!p) return "";
   const home = state.about && state.about.home;
@@ -164,7 +164,7 @@ function showDevices() {
       <span class="spacer"></span>${x.udid === state.udid ? '<span class="badge">Showing</span>' : `<button class="btn small" data-action="devices-show" data-udid="${esc(x.udid)}">Show</button>`}</div>`;
   }).join("");
   showModal(`<h2 style="margin-top:0">Devices</h2>
-    <p class="muted small">${list.length ? `PhoneHarbor can reach ${list.length === 1 ? "this device" : `these ${list.length} devices`} right now.` : "PhoneHarbor can't reach any iPhone or iPad right now."}</p>
+    <p class="muted small">${list.length ? `PhoneExport can reach ${list.length === 1 ? "this device" : `these ${list.length} devices`} right now.` : "PhoneExport can't reach any iPhone or iPad right now."}</p>
     <div class="dev-list">${rows}</div>
     <h3 style="margin:18px 0 6px">Add another iPhone or iPad</h3>
     <div class="steps small">1. Plug it into this ${PC} with a cable and unlock it.<br>2. Tap <b>Trust</b> on it and enter its passcode. It appears in the list above.<br>3. Click <b>Show</b>, then turn on <b>Connect over Wi-Fi</b> on its Overview.<br>4. Unplug it: from now on it shows up here whenever it's on the same Wi-Fi as this ${PC} and awake.</div>
@@ -200,14 +200,14 @@ function needDevice(pageName) {
   const d = device();
   if (!d && state.needsApple) {
     return `<div class="empty">${deviceArt("", true, 112)}<h1>One free app first</h1>
-      <p class="sub">Windows needs Apple's own <b>Apple Devices</b> app to talk to an iPhone. PhoneHarbor uses its connection; you don't need to open it.</p>
-      <div class="steps">1. Click the button below and install Apple Devices from the Microsoft Store.<br>2. Plug in the iPhone and unlock it.<br>3. Come back here. PhoneHarbor finds the iPhone by itself.</div><br>
+      <p class="sub">Windows needs Apple's own <b>Apple Devices</b> app to talk to an iPhone. PhoneExport uses its connection; you don't need to open it.</p>
+      <div class="steps">1. Click the button below and install Apple Devices from the Microsoft Store.<br>2. Plug in the iPhone and unlock it.<br>3. Come back here. PhoneExport finds the iPhone by itself.</div><br>
       <button class="btn primary" data-action="get-apple-devices">Get Apple Devices</button>
       <p class="muted small">Already have iTunes from apple.com? That works too: just plug the iPhone in. ${pageName === "overview" ? 'Backups and Messages on this ' + PC + ' work without a phone. <button class="btn link" data-go="backups">Open Backups</button>' : ""}</p></div>`;
   }
   if (!d && state.lost && Date.now() - state.lost.at < 60000) {
     return `<div class="empty">${deviceArt("", true, 112)}<h1>Reconnecting to ${esc(state.lost.name || "the iPhone")}…</h1>
-      <p class="sub"><span class="spin"></span> The connection dropped. Keep it unlocked and nearby: PhoneHarbor picks up where you left off when it's back.</p>
+      <p class="sub"><span class="spin"></span> The connection dropped. Keep it unlocked and nearby: PhoneExport picks up where you left off when it's back.</p>
       <p class="muted small">If it was on Wi-Fi, check that it and this ${PC} are on the same Wi-Fi, or plug in the cable.</p></div>`;
   }
   if (!d) {
@@ -220,7 +220,7 @@ function needDevice(pageName) {
   if (d.state === "needs_trust") {
     const running = [...state.jobs.values()].some((j) => j.kind === "pair" && j.status === "running");
     return `<div class="empty">${deviceArt("", true, 112)}<h1>Trust this ${PC}</h1>
-      <p class="sub">Your iPhone needs to allow this ${PC} before PhoneHarbor can read it.</p>
+      <p class="sub">Your iPhone needs to allow this ${PC} before PhoneExport can read it.</p>
       <div class="steps">1. Keep the iPhone unlocked.<br>2. Click the button below.<br>3. On the iPhone, tap <b>Trust</b> and enter your passcode.</div><br>
       <button class="btn primary" data-action="pair" ${running ? "disabled" : ""}>${running ? '<span class="spin"></span> Waiting for your iPhone…' : "Trust this " + PC}</button></div>`;
   }
@@ -371,12 +371,12 @@ async function renderBackups() {
       <td><div class="row" style="flex-wrap:nowrap">${icon(b.source === "finder" ? "mac" : b.place && b.place !== "This " + PC ? "drive" : "backups", 34)}<div><b>${esc(b.name)}</b><div class="muted small">${esc(b.model)} · iOS ${esc(b.ios || "?")}${b.place ? " · " + esc(b.place) : ""}</div></div></div></td>
       <td>${esc(fmtDate(b.date))}<div class="muted small">${esc(ago(b.date))}</div></td>
       <td class="num">${b.size_bytes != null ? esc(fmtSize(b.size_bytes)) : "–"}</td>
-      <td>${b.encrypted == null ? "" : b.encrypted ? `<span class="badge">${icon("lock", 12)} Encrypted</span>` : '<span class="badge">Not encrypted</span>'} <span class="badge ${b.source === "phoneharbor" ? "brand" : ""}">${b.sample ? "Data only · can't restore" : b.source === "phoneharbor" ? "PhoneHarbor" : `Made by ${APPLE_APP}`}</span>${b.complete ? "" : ' <span class="badge" title="This backup was interrupted. Back up again to finish it.">Incomplete</span>'}</td>
+      <td>${b.encrypted == null ? "" : b.encrypted ? `<span class="badge">${icon("lock", 12)} Encrypted</span>` : '<span class="badge">Not encrypted</span>'} <span class="badge ${b.source === "phoneharbor" ? "brand" : ""}">${b.sample ? "Data only · can't restore" : b.source === "phoneharbor" ? "PhoneExport" : `Made by ${APPLE_APP}`}</span>${b.complete ? "" : ' <span class="badge" title="This backup was interrupted. Back up again to finish it.">Incomplete</span>'}</td>
       <td class="num nowrap"><button class="btn small primary" data-action="source-use" data-path="${esc(b.path)}" ${b.complete ? "" : 'disabled title="This backup was interrupted. Back up again to finish it."'}>Look inside</button>
         <button class="btn small" data-action="reveal" data-path="${esc(b.path)}">Show in ${FILES}</button>
         <button class="btn small danger" data-action="delete-backup-ask" data-path="${esc(b.path)}" title="Move this backup to the ${BIN}">Delete…</button></td></tr>`).join("");
   const finderNote = B.finder_access === "denied"
-    ? `<div class="note">Finder's backups are hidden from PhoneHarbor by macOS. To include them, open System Settings › Privacy &amp; Security › Full Disk Access and turn on PhoneHarbor, then reopen the app.</div>` : "";
+    ? `<div class="note">Finder's backups are hidden from PhoneExport by macOS. To include them, open System Settings › Privacy &amp; Security › Full Disk Access and turn on PhoneExport, then reopen the app.</div>` : "";
   const unplugged = (B.unplugged || []).map((u) => `<div class="note">${icon("drive", 22)} Backups on <b>${esc(u.name)}</b> are not shown because the drive is not connected.</div>`).join("");
   $("#blist").innerHTML = unplugged + finderNote + (rows
     ? `<table class="list"><tr><th>Device</th><th>Date</th><th class="num">Size</th><th>Type</th><th></th></tr>${rows}</table>`
@@ -524,12 +524,12 @@ async function renderApps() {
       <td title="${esc(a.bundle_id)}"><b>${esc(a.name)}</b></td><td>${esc(a.version || "")}</td>
       <td class="num">${fmtBytes(a.app_bytes)}</td><td class="num">${fmtBytes(a.data_bytes)}</td><td class="num"><b>${fmtBytes(a.total_bytes)}</b></td><td class="num row-acts">${a.file_sharing ? `<button class="btn small" data-action="app-files" data-bid="${esc(a.bundle_id)}" data-name="${esc(a.name)}">${icon("files", 16)} Copy files…</button>` : ""}<button class="btn small" data-action="app-move" data-bid="${esc(a.bundle_id)}" title="Move ${esc(a.name)}'s data to another iPhone">Move…</button></td></tr>`).join("")}
     </table>
-    <p class="muted small" style="margin-top:12px">PhoneHarbor can't remove apps. To free space, touch and hold an app on the iPhone, then choose Remove App.</p>`;
+    <p class="muted small" style="margin-top:12px">PhoneExport can't remove apps. To free space, touch and hold an app on the iPhone, then choose Remove App.</p>`;
   const box = $("#appq");
   box.oninput = () => { state.appsQuery = box.value; const pos = box.selectionStart; renderApps(); const nb = $("#appq"); nb.focus(); nb.setSelectionRange(pos, pos); };
 }
 
-/* ---- reading data straight from the connected iPhone (via a backup PhoneHarbor makes for you) ---- */
+/* ---- reading data straight from the connected iPhone (via a backup PhoneExport makes for you) ---- */
 function readFromPhoneCard(page, list) {
   const d = device();
   if (!d || d.state !== "ready") return list.length ? "" : `<div class="card"><b>No backups on this ${PC} yet.</b>
@@ -540,7 +540,7 @@ function readFromPhoneCard(page, list) {
   const running = [...state.jobs.values()].find((j) => j.kind === "backup" && j.status === "running" && j.target === d.udid);
   return `<div class="card readphone"><div class="row" style="gap:14px;flex-wrap:nowrap">${icon(page, 44)}
       <div><b>Read ${what} from ${esc(d.name)}</b>
-      <div class="muted small">iOS only hands these out inside a backup, so PhoneHarbor makes one for you: one click, and this page opens the data by itself when it's ready.</div></div></div>
+      <div class="muted small">iOS only hands these out inside a backup, so PhoneExport makes one for you: one click, and this page opens the data by itself when it's ready.</div></div></div>
     <div class="row" style="margin-top:12px"><span class="muted small">The iPhone asks for its passcode at the start: enter it within 30 seconds. A full iPhone can take hours, so keep it connected.</span><span class="spacer"></span>
       <button class="btn primary" data-action="read-from-phone" data-page="${page}" ${running ? "disabled" : ""}>${running ? '<span class="spin"></span> Reading the iPhone…' : "Read from iPhone"}</button></div></div>`;
 }
@@ -554,7 +554,7 @@ function autoOpenAfterBackup(j) {
 
 /* ---- one backup for all data pages (Messages, WhatsApp, Contacts, Your data) ----
    Picked once (the newest backup of the connected phone, else the newest one), opened by each page by itself,
-   and its password asked once and kept in this window's memory until PhoneHarbor closes. */
+   and its password asked once and kept in this window's memory until PhoneExport closes. */
 const KIND_OF = { messages: "messages", whatsapp: "whatsapp", contacts: "data", data: "data" };
 function srcFrom(b) { return { path: b.path, name: b.name, model: b.model, date: b.date, encrypted: b.encrypted, sample: b.sample }; }
 const waWanted = () => { const W = chatSlot("whatsapp"); return W.wantSource || W.source || "whatsapp"; };
@@ -600,7 +600,7 @@ function askSourcePassword(kind, message) {
   showModal(`<h2 style="margin-top:0">${icon("lock", 26)} Encrypted backup</h2><p class="muted">${esc(message || "Type the password set for encrypted backups of this iPhone (not its passcode).")}</p>
     <form id="pwform"><input type="password" id="pw" placeholder="Backup password" autocomplete="off">
     <div class="row"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Unlock</button></div></form>
-    <p class="muted small">PhoneHarbor keeps it only until you close the app, so Messages, WhatsApp, Contacts and Your data don't ask again. It is never written to disk.</p>`);
+    <p class="muted small">PhoneExport keeps it only until you close the app, so Messages, WhatsApp, Contacts and Your data don't ask again. It is never written to disk.</p>`);
   $("#pwform").onsubmit = (ev) => {
     ev.preventDefault(); const pw = $("#pw").value; hideModal();
     if (!pw || !state.source) return;
@@ -933,9 +933,9 @@ async function renderChatApps() {
     if (isDataPage() && D.tab === "chatapps") renderChatApps();
     return;
   }
-  $("#dtab").innerHTML = `<div class="note info">${icon("chatapps", 22)} These apps keep chats in their own formats. PhoneHarbor reads their chats automatically, so some names or messages can be missing; you can always save the app's raw files too.</div>` +
+  $("#dtab").innerHTML = `<div class="note info">${icon("chatapps", 22)} These apps keep chats in their own formats. PhoneExport reads their chats automatically, so some names or messages can be missing; you can always save the app's raw files too.</div>` +
     (D.chatapps.length ? `<div class="app-cards">${D.chatapps.map((a) => `<div class="card loc">${icon("chatapps", 40)}<div><b>${esc(a.app)}</b><div class="muted small">${a.files} files · ${fmtBytes(a.size)}${a.databases.length ? ` · ${a.databases.length} database${a.databases.length === 1 ? "" : "s"}` : ""}</div></div><span class="spacer"></span>${a.databases.length ? `<button class="btn small primary" data-action="chatapp-read" data-app="${esc(a.app)}">Read messages</button>` : ""}<button class="btn small" data-action="chatapp-save" data-app="${esc(a.app)}">Save raw data</button></div>`).join("")}</div>`
-      : `<div class="card muted">None of the 14 chat apps PhoneHarbor knows (Viber, LINE, Telegram, Signal, WeChat, Messenger, Kik, Snapchat, Skype, Discord, Instagram, Tinder, Tango, Hike) are in this backup.</div>`);
+      : `<div class="card muted">None of the 14 chat apps PhoneExport knows (Viber, LINE, Telegram, Signal, WeChat, Messenger, Kik, Snapchat, Skype, Discord, Instagram, Tinder, Tango, Hike) are in this backup.</div>`);
 }
 async function openViewer(domain, path) {
   const D = state.data;
@@ -951,7 +951,7 @@ async function openViewer(domain, path) {
   } else if (v.kind === "plist") body = `<pre class="viewer">${esc(JSON.stringify(v.value, null, 2))}</pre>`;
   else if (v.kind === "text") body = `<pre class="viewer">${esc(v.text)}${v.truncated ? "\n…" : ""}</pre>`;
   else if (v.kind === "image") body = `<img class="viewer-img" src="${esc(authUrl(`/api/data/${D.session}/image?domain=${encodeURIComponent(domain)}&path=${encodeURIComponent(path)}`))}" alt="">`;
-  else body = `<p class="muted small">Not a format PhoneHarbor can show. First bytes:</p><pre class="viewer">${esc((v.hex || "").replace(/(.{64})/g, "$1\n"))}</pre>`;
+  else body = `<p class="muted small">Not a format PhoneExport can show. First bytes:</p><pre class="viewer">${esc((v.hex || "").replace(/(.{64})/g, "$1\n"))}</pre>`;
   showModal(head + body + foot);
   $("#modal .card").classList.add("wide-modal");
 }
@@ -1029,7 +1029,7 @@ function xferTileHtml(X, tl, from) {
     if (tl.bundle) { if (a) sub = a.data_bytes ? `${fmtBytes(a.data_bytes)} on ${from.name}` : `On ${from.name}`; else { sub = `Not on ${from.name}`; dim = true; } }
     else if (tl.k === "other") { const n = otherApps(X).length; sub = n ? `${n} more app${n === 1 ? "" : "s"} on ${from.name}` : `No other apps on ${from.name}`; }
   }
-  // the app's real icon from the phone when it is there; PhoneHarbor's own drawing underneath (and when it isn't)
+  // the app's real icon from the phone when it is there; PhoneExport's own drawing underneath (and when it isn't)
   const pic = a && from ? `<img alt="" loading="lazy" src="${esc(authUrl(`/api/devices/${encodeURIComponent(from.udid)}/apps/${encodeURIComponent(a.bundle)}/icon`))}">` : "";
   return `<button class="mode-opt${X.tile === tl.k ? " on" : ""}${dim ? " dim" : ""}" data-action="xfer-tile" data-tile="${tl.k}" aria-pressed="${X.tile === tl.k}">
     <span class="tile-ico-wrap">${icon(tl.ic, 34)}${pic}</span><span><b>${esc(tl.t)}</b><span class="muted small">${esc(sub)}</span></span></button>`;
@@ -1086,7 +1086,7 @@ async function renderTransfer() {
     <h2 class="step-h"><span>3</span> Check, then start</h2>
     <div class="card"><div class="row"><b>Before anything is changed</b><span class="spacer"></span>
       <button class="btn" data-action="xfer-check" ${from && to && from.udid !== to.udid && (X.mode !== "app" || X.app) ? "" : "disabled"}>Check both devices</button></div>
-      <p class="muted small" style="margin:6px 0 10px">PhoneHarbor checks both devices first, makes a safety backup of the receiving device, and only then moves anything.</p>${checkHtml}</div>
+      <p class="muted small" style="margin:6px 0 10px">PhoneExport checks both devices first, makes a safety backup of the receiving device, and only then moves anything.</p>${checkHtml}</div>
     <p class="muted small" style="margin-top:12px">Tip: between two iPhones, WhatsApp can also move chats by itself over Wi-Fi (WhatsApp › Settings › Chats › Transfer Chats).</p>`;
 }
 async function runXferCheck() {
@@ -1134,13 +1134,13 @@ async function renderConvert() {
         <div class="small muted" style="margin-top:10px">Videos become MP4 (H.264)</div><div class="seg">${[["720p", "720p"], ["1080p", "1080p"], ["4k", "4K"]].map(([k, l]) => `<button data-action="conv-video" data-v="${k}" class="${C.video === k ? "on" : ""}">${l}</button>`).join("")}</div>
         <div class="small muted" style="margin-top:10px">Save</div>
         <label class="toggle"><input type="checkbox" data-copt="nextTo" ${C.nextTo ? "checked" : ""}> Next to the originals</label>
-        ${C.nextTo ? "" : `<div class="small" style="margin-top:4px">In ${C.dest ? pathHtml(C.dest) : "<b>Pictures › PhoneHarbor Converted</b>"} <button class="btn link small" data-action="conv-dest">Change…</button></div>`}
+        ${C.nextTo ? "" : `<div class="small" style="margin-top:4px">In ${C.dest ? pathHtml(C.dest) : "<b>Pictures › PhoneExport Converted</b>"} <button class="btn link small" data-action="conv-dest">Change…</button></div>`}
         <div class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn primary" data-action="conv-go" ${I.total && !running ? "" : "disabled"}>${running ? '<span class="spin"></span> Converting…' : `Convert ${I.total} file${I.total === 1 ? "" : "s"}`}</button></div></div></div>` : "");
 }
 // files dropped on the window (the Mac app passes their real paths); they go to the Converter
 window.phDropped = async (paths) => {
   if (state.page !== "convert") go("convert");
-  try { await addConvertPaths(paths); if (state.conv.info && !state.conv.info.total) toast("PhoneHarbor converts photos and videos; those files aren't either."); }
+  try { await addConvertPaths(paths); if (state.conv.info && !state.conv.info.total) toast("PhoneExport converts photos and videos; those files aren't either."); }
   catch (e) { toast(e.message); }
 };
 async function addConvertPaths(paths) {
@@ -1160,7 +1160,7 @@ async function renderAppChats() {
   $("#dtab").innerHTML = `<div class="row" style="margin-bottom:10px">${icon("chatapps", 30)}<b>${esc(V.app)}</b><span class="muted small">${V.chats.length} conversations · read automatically, so names may be missing</span>
       <span class="spacer"></span><label class="toggle"><input type="checkbox" data-vopt="makePdf" ${V.makePdf ? "checked" : ""}> Also make PDFs</label>
       <button class="btn small primary" data-action="chatapp-export" ${V.chats.length && !exporting ? "" : "disabled"}>Export all</button><button class="btn small" data-action="chatapp-back">‹ All apps</button></div>` +
-    (!V.chats.length ? `<div class="card muted">PhoneHarbor could not find readable messages in ${esc(V.app)}'s data. Use “Save raw data” to keep the files.</div>` :
+    (!V.chats.length ? `<div class="card muted">PhoneExport could not find readable messages in ${esc(V.app)}'s data. Use “Save raw data” to keep the files.</div>` :
     `<div class="msgs"><div class="chatlist">${V.chats.map((c) => `<div class="chat${c.key === V.key ? " on" : ""}" data-appchat="${esc(c.key)}"><div><div class="t">${esc(c.title)}</div><div class="m">${c.count} message${c.count === 1 ? "" : "s"} · ${esc(fmtDate(c.last, false))}</div></div></div>`).join("")}</div>
       <div class="convo" id="convo">${V.key ? (V.msgs ? appConvoHtml(V.msgs) : loading("Loading…")) : '<p class="muted">Choose a conversation.</p>'}</div></div>`);
   const c = $("#convo"); if (c) c.scrollTop = c.scrollHeight;
@@ -1247,7 +1247,7 @@ async function pollJobs() {
   } finally { polling = false; }
 }
 /* When another backup is opened, close the one shown before, so its decrypted working copies don't stay
-   on disk until PhoneHarbor quits. The server refuses while an export still reads it; that's fine. */
+   on disk until PhoneExport quits. The server refuses while an export still reads it; that's fine. */
 function closeQuietly(kind, oldSession, newSession) {
   if (oldSession && oldSession !== newSession) post(`/api/${kind}/${oldSession}/close`).catch(() => {});
 }
@@ -1351,7 +1351,7 @@ function doneText(j) {
   return "Done.";
 }
 
-/* ---------------- PhoneHarbor Pro ---------------- */
+/* ---------------- PhoneExport Pro ---------------- */
 const PRO_ADDS = ["Save Messages and WhatsApp chats, with photos and PDFs", "Save contacts, calls, notes, voicemail and calendar",
   "Phone-to-phone transfer", "The photo and video converter", "Copy music, books and files from apps"];
 async function refreshLicence() {
@@ -1359,14 +1359,14 @@ async function refreshLicence() {
   const L = state.licence, b = $("#pro-badge");
   b.hidden = false;
   b.className = "pro-badge" + (L.licensed ? " on" : L.beta ? " beta" : "");
-  b.textContent = L.licensed ? "PhoneHarbor Pro ✓" : L.beta ? "Beta: everything is free" : `Free version · Get Pro`;
+  b.textContent = L.licensed ? "PhoneExport Pro ✓" : L.beta ? "Beta: everything is free" : `Free version · Get Pro`;
 }
 function showPro(info) {
   const L = { ...(state.licence || {}), ...(info || {}) };
   const why = info && info.error ? `<p class="pro-why">${esc(info.error)}</p>` : "";
   const buy = L.shop_open ? `<button class="btn primary" data-action="pro-buy">Get Pro · ${esc(L.price)} once</button>`
     : `<span class="muted small">The shop opens when the beta ends.</span>`;
-  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("trust", 42)}<h2 style="margin:0">PhoneHarbor Pro</h2></div>${why}
+  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("trust", 42)}<h2 style="margin:0">PhoneExport Pro</h2></div>${why}
     <p>One payment of <b>${esc(L.price || "")}</b>, yours to keep. No subscription. All your own iPhones and iPads.</p>
     <ul class="small">${PRO_ADDS.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
     <p class="muted small">Backups, photos, the check-up and looking through your chats stay free.</p>
@@ -1374,20 +1374,20 @@ function showPro(info) {
 }
 function showProKey() {
   showModal(`<h2 style="margin-top:0">Enter your Pro key</h2>
-    <p class="muted small">It's in the email from the shop. PhoneHarbor checks it once over the internet; after that Pro works offline.</p>
+    <p class="muted small">It's in the email from the shop. PhoneExport checks it once over the internet; after that Pro works offline.</p>
     <form id="keyform"><input id="prokey" class="search" style="width:100%" placeholder="Your key" autocomplete="off" spellcheck="false">
     <div class="row" style="margin-top:12px"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Activate</button></div></form>`);
   $("#keyform").onsubmit = async (ev) => {
     ev.preventDefault();
     const btn = $("#keyform .btn.primary"); btn.disabled = true; btn.textContent = "Checking…";
-    try { await post("/api/licence/activate", { key: $("#prokey").value }); hideModal(); await refreshLicence(); toast("PhoneHarbor Pro is on. Thank you!"); }
+    try { await post("/api/licence/activate", { key: $("#prokey").value }); hideModal(); await refreshLicence(); toast("PhoneExport Pro is on. Thank you!"); }
     catch (err) { btn.disabled = false; btn.textContent = "Activate"; toast(err.message); }
   };
 }
 function showProInfo() {
   const L = state.licence || {};
   if (!L.licensed) return showPro();
-  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("trust", 42)}<h2 style="margin:0">PhoneHarbor Pro</h2></div>
+  showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("trust", 42)}<h2 style="margin:0">PhoneExport Pro</h2></div>
     <p>Pro is on for this computer${L.since ? ` since ${esc(fmtDate(L.since))}` : ""}. Key ${esc(L.key_hint)}.</p>
     <p class="muted small">Moving to another computer? Remove the key here first, then enter it there.</p>
     <div class="row" style="margin-top:14px"><button class="btn danger" data-action="pro-remove">Remove key on this computer</button><span class="spacer"></span><button class="btn primary" data-close>Close</button></div>`);
@@ -1396,8 +1396,8 @@ function showProInfo() {
 /* ---------------- help ---------------- */
 async function showHelp() {
   let a = {}; try { a = await api("/api/about"); } catch (_) { /* show what we can */ }
-  showModal(`<h2 style="margin-top:0">PhoneHarbor ${esc(a.version || "")}</h2>
-    <p class="muted small">Everything stays on this ${PC}: PhoneHarbor talks to your iPhone directly. The only thing it ever sends online is a Pro key, once, to check it.</p>
+  showModal(`<h2 style="margin-top:0">PhoneExport ${esc(a.version || "")}</h2>
+    <p class="muted small">Everything stays on this ${PC}: PhoneExport talks to your iPhone directly. The only thing it ever sends online is a Pro key, once, to check it.</p>
     <ul class="small"><li>Connect an iPhone or iPad with a cable the first time and tap <b>Trust</b>. With <b>Connect over Wi-Fi</b> on, it works without the cable afterwards.</li>
     <li>Messages, WhatsApp, Contacts and Your data are read from a backup: use <b>Read from iPhone</b> on those pages.</li>
     <li>Something not working? The log file helps find out why.</li></ul>
@@ -1510,7 +1510,7 @@ document.addEventListener("click", async (e) => {
     else if (act === "wifi-toggle") {
       const want = !state.wifi[d.udid];
       if (!want && onWifi(d)) {
-        showModal(`<h2 style="margin-top:0">Turn off Wi-Fi connection?</h2><p>${esc(d.name)} is connected over Wi-Fi right now. It disconnects from PhoneHarbor until you plug in the cable.</p>
+        showModal(`<h2 style="margin-top:0">Turn off Wi-Fi connection?</h2><p>${esc(d.name)} is connected over Wi-Fi right now. It disconnects from PhoneExport until you plug in the cable.</p>
           <div class="row"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-action="wifi-off-confirmed">Turn off</button></div>`);
         return;
       }
@@ -1560,7 +1560,7 @@ document.addEventListener("click", async (e) => {
     else if (act === "sample-ask") {
       showModal(`<div class="row" style="gap:12px;flex-wrap:nowrap">${icon("backups", 42)}<h2 style="margin:0">Data-only backup</h2></div>
         <p>Keeps <b>Messages, WhatsApp, contacts, calls, notes, calendar, Safari</b> and other apps' data, plus a few photos and attachments: about 1–3 GB on this ${PC}.</p>
-        <ul class="small"><li>The iPhone still sends everything and PhoneHarbor keeps only the data, so it takes as long as a full backup: <b>hours</b> for a full phone. Keep it connected.</li>
+        <ul class="small"><li>The iPhone still sends everything and PhoneExport keeps only the data, so it takes as long as a full backup: <b>hours</b> for a full phone. Keep it connected.</li>
         <li>Nothing on the iPhone is changed.</li>
         <li>It is for reading and exporting only. It <b>cannot restore</b> a phone, so keep making real backups when you can.</li></ul>
         <div class="row" style="margin-top:16px"><span class="spacer"></span><button class="btn" data-close>Cancel</button><button class="btn primary" data-action="sample-start">Start data-only backup</button></div>`);
@@ -1749,7 +1749,7 @@ function runSearch(i) {
 }
 (function setupSearch() {
   const side = $(".side .brand"); if (!side) return;
-  side.insertAdjacentHTML("afterend", `<div class="gsearch-wrap"><input id="gsearch" class="search" placeholder="Search  ${ON_MAC ? "⌘K" : "Ctrl+K"}" aria-label="Search PhoneHarbor" autocomplete="off"><div id="gresults" class="gresults" hidden></div></div>`);
+  side.insertAdjacentHTML("afterend", `<div class="gsearch-wrap"><input id="gsearch" class="search" placeholder="Search  ${ON_MAC ? "⌘K" : "Ctrl+K"}" aria-label="Search PhoneExport" autocomplete="off"><div id="gresults" class="gresults" hidden></div></div>`);
   const box = $("#gsearch");
   box.addEventListener("input", () => { state.searchSel = 0; renderSearch(); });
   box.addEventListener("focus", renderSearch);

@@ -25,7 +25,7 @@ def test_a_real_stop_is_not_swallowed():
     async def main():
         task = asyncio.create_task(device.answer(slow(), 30))
         await asyncio.sleep(0.05)
-        task.cancel()  # PhoneHarbor itself stops the work: this must stay a cancellation
+        task.cancel()  # PhoneExport itself stops the work: this must stay a cancellation
         with pytest.raises(asyncio.CancelledError):
             await task
 

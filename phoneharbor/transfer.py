@@ -89,7 +89,7 @@ def _belongs(domain: str, bundle: str, plan: Optional[dict[str, Any]]) -> bool:
 
 def check_source(src_backup: Path, bundle: str, plan: Optional[dict[str, Any]], label: Optional[str] = None) -> list[str]:
     """The sending phone's backup areas for the app. Refuses (before anything is changed) when there is nothing real
-    to move, or when the backup holds app data PhoneHarbor can't account for."""
+    to move, or when the backup holds app data PhoneExport can't account for."""
     con = sqlite3.connect(system.ro_uri(src_backup / "Manifest.db"), uri=True)
     try:
         all_domains = [d for (d,) in con.execute("SELECT DISTINCT domain FROM Files")]
@@ -110,7 +110,7 @@ def check_source(src_backup: Path, bundle: str, plan: Optional[dict[str, Any]], 
         odd = [d for d in all_domains if d.startswith(f"AppDomainGroup-group.{bundle}") and d not in known]
         if odd:
             raise UserFacingError(f"{label or 'This app'} keeps data in a shared folder that no installed app claims "
-                                  f"({odd[0][len('AppDomainGroup-'):]}), so PhoneHarbor can't tell whose it is. It stopped "
+                                  f"({odd[0][len('AppDomainGroup-'):]}), so PhoneExport can't tell whose it is. It stopped "
                                   "before changing anything.")
     return mine
 
@@ -200,7 +200,7 @@ async def preflight(devices, source: str, target: str, mode: str, app: Optional[
             plan = app_plan(merge_groups(await devices.app_groups(source), await devices.app_groups(target)), app)
             names = {b: (s_apps.get(b) or {}).get("name") or t_names.get(b) or b for others in plan["shared"].values() for b in others}
             if plan["unreadable"]:
-                add("error", f"{s['name']} didn't say which data folders {label} uses, so PhoneHarbor can't move it safely. "
+                add("error", f"{s['name']} didn't say which data folders {label} uses, so PhoneExport can't move it safely. "
                              "Unplug both devices, plug them in again and check again.")
             if plan["shared"]:
                 add("info", f"{label} shares some data with {', '.join(sorted(set(names.values())))}. That part is left as it is on {t['name']}.")
@@ -246,7 +246,7 @@ async def preflight(devices, source: str, target: str, mode: str, app: Optional[
                      "Choose an external drive on the Backups page.")
     else:
         add("ok", f"Space for the backups on {loc['name']}.")
-    add("info", f"{t['name']} restarts at the end. Keep both devices connected and unlocked until PhoneHarbor says it is done.")
+    add("info", f"{t['name']} restarts at the end. Keep both devices connected and unlocked until PhoneExport says it is done.")
     return {
         "ok": not any(c["level"] == "error" for c in checks), "checks": checks, "mode": mode,
         "app": {"bundle": app, "name": label, "plan": check_plan} if mode == "app" else None,

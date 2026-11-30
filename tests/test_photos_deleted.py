@@ -45,4 +45,4 @@ def test_delete_only_known_backup_folders():
     import pytest
 
     with pytest.raises(ValueError):
-        backups.move_to_trash(Path.home() / "Documents")  # never anything outside PhoneHarbor's/Finder's backup folders
+        backups.move_to_trash(Path.home() / "Documents")  # never anything outside PhoneExport's/Finder's backup folders

@@ -1,4 +1,4 @@
-"""PhoneHarbor Pro: which features need it and the key that unlocks them.
+"""PhoneExport Pro: which features need it and the key that unlocks them.
 
 Keys are sold and issued by Polar (polar.sh), the shop that handles payment, VAT and sales tax. The app talks to
 Polar only when someone types a key (to activate it on this computer) or removes it; nothing else is ever sent.
@@ -27,7 +27,7 @@ BETA = True  # while True, everything is free (the beta). Set to False at launch
 PRICE = "$24"
 BETA_PRICE = "$15"  # what beta testers pay (a Polar discount code)
 POLAR_ORG_ID = ""  # Polar organization id, filled in when the shop is set up
-BUY_URL = ""  # Polar checkout link for PhoneHarbor Pro
+BUY_URL = ""  # Polar checkout link for PhoneExport Pro
 POLAR_API = "https://api.polar.sh/v1/customer-portal/license-keys"
 
 FEATURES = {
@@ -49,7 +49,7 @@ class ProNeeded(UserFacingError):
 
     def __init__(self, feature: str) -> None:
         self.feature = feature
-        super().__init__(f"{FEATURES.get(feature, 'This')} is part of PhoneHarbor Pro ({PRICE} once).")
+        super().__init__(f"{FEATURES.get(feature, 'This')} is part of PhoneExport Pro ({PRICE} once).")
 
 
 def _saved() -> dict[str, Any]:
@@ -78,7 +78,7 @@ def status() -> dict[str, Any]:
 def _polar(action: str, body: dict[str, Any]) -> dict[str, Any]:
     req = urllib.request.Request(f"{POLAR_API}/{action}", data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "Accept": "application/json",
-                                          "User-Agent": "PhoneHarbor"})
+                                          "User-Agent": "PhoneExport"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read() or b"{}")
@@ -121,7 +121,7 @@ def activate(key: str) -> dict[str, Any]:
     """Check the key with Polar once and remember it on this computer."""
     key = (key or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_\-]{8,100}", key):
-        raise UserFacingError("That doesn't look like a PhoneHarbor key. Copy it from the email the shop sent you.")
+        raise UserFacingError("That doesn't look like a PhoneExport key. Copy it from the email the shop sent you.")
     if not POLAR_ORG_ID:
         raise UserFacingError("Pro keys can't be activated yet: the shop opens when the beta ends.")
     answer = _polar("activate", {"key": key, "organization_id": POLAR_ORG_ID, "label": activation_label()})

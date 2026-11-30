@@ -1,6 +1,6 @@
 """Full iPhone backups (Apple's standard format, readable by Finder too), where they go, and the backup list.
 
-Backups can go to this Mac or to an external SSD / hard drive. Before a backup PhoneHarbor checks the
+Backups can go to this Mac or to an external SSD / hard drive. Before a backup PhoneExport checks the
 free space at the chosen place and says so if it will not fit.
 """
 from __future__ import annotations
@@ -23,8 +23,9 @@ from .models import marketing_name
 log = logging.getLogger(__name__)
 
 _size_cache: dict[str, tuple[float, Optional[int]]] = {}  # folder → (change stamp, bytes)
-FOLDER_ON_DRIVE = "PhoneHarbor Backups"
-SAMPLE_MARKER = "PhoneHarbor Sample.json"  # marks a sample backup: for reading only, never for restoring
+FOLDER_ON_DRIVE = "PhoneExport Backups"
+LEGACY_FOLDER_ON_DRIVE = "PhoneHarbor Backups"  # made before 0.6.0; reused so later backups stay incremental
+SAMPLE_MARKER = "PhoneHarbor Sample.json"  # marks a sample backup: for reading only, never for restoring (old name kept on purpose)
 # Space a backup must always leave free. macOS slows down and apps fail when its own disk gets close to full,
 # so the Mac's disk keeps a bigger reserve than an external drive.
 RESERVE_SYSTEM_GB = 15.0
@@ -117,6 +118,12 @@ def describe_location(root: Path) -> dict[str, Any]:
             "free_gb": round(usage.free / GB, 1), "total_gb": round(usage.total / GB, 1), "filesystem": fs, "warning": warning}
 
 
+def drive_folder(drive: Path) -> Path:
+    """Where backups go on a drive: the folder an earlier version made there, if any, else a new one."""
+    old = drive / LEGACY_FOLDER_ON_DRIVE
+    return old if old.is_dir() else drive / FOLDER_ON_DRIVE
+
+
 def drives() -> list[dict[str, Any]]:
     """Places a backup can go: this computer, plus every writable external drive that is plugged in."""
     out = [describe_location(paths.BACKUPS)]
@@ -125,7 +132,7 @@ def drives() -> list[dict[str, Any]]:
         for d in system.windows_drives():
             if not d["writable"]:
                 continue
-            loc = describe_location(d["root"] / FOLDER_ON_DRIVE)
+            loc = describe_location(drive_folder(d["root"]))
             loc["usable"] = loc["warning"] is None
             out.append(loc)
         return out
@@ -145,11 +152,11 @@ def drives() -> list[dict[str, Any]]:
         if not info.get("WritableVolume", False):
             fs = (info.get("FilesystemName") or "").upper()
             if "NTFS" in fs:
-                out.append({"path": str(v / FOLDER_ON_DRIVE), "name": info.get("VolumeName") or v.name, "external": True,
+                out.append({"path": str(drive_folder(v)), "name": info.get("VolumeName") or v.name, "external": True,
                             "connected": True, "free_gb": None, "total_gb": None, "filesystem": "NTFS", "usable": False,
                             "warning": "Macs can only read NTFS drives, not write to them. Reformat it as exFAT or APFS in Disk Utility."})
             continue
-        d = describe_location(v / FOLDER_ON_DRIVE)
+        d = describe_location(drive_folder(v))
         d["usable"] = d["warning"] is None
         out.append(d)
     out[0]["usable"] = True
@@ -172,7 +179,7 @@ def check_location(root: Path) -> None:
         probe.write_bytes(b"ok")
         probe.unlink()
     except OSError as exc:
-        raise UserFacingError(f"PhoneHarbor cannot write to {root}. Choose another folder or drive. ({exc.strerror or exc})") from exc
+        raise UserFacingError(f"PhoneExport cannot write to {root}. Choose another folder or drive. ({exc.strerror or exc})") from exc
 
 
 def backup_size_gb(storage: dict[str, Any]) -> Optional[float]:
@@ -268,7 +275,7 @@ async def run_backup(job: Job, devices, udid: str, root: Optional[Path] = None, 
         if first:
             shutil.rmtree(folder, ignore_errors=True)
         raise UserFacingError(
-            f"Stopped the backup before {location['name']} ran out of space (PhoneHarbor keeps at least {reserve:g} GB free). "
+            f"Stopped the backup before {location['name']} ran out of space (PhoneExport keeps at least {reserve:g} GB free). "
             + ("The unfinished backup was removed, so the space is free again. " if first else "Your earlier backup is still there. ")
             + "Nothing on the iPhone was changed. Choose an external drive on the Backups page, or make room and try again.")
     _size_cache.pop(str(folder), None)
@@ -464,7 +471,7 @@ def last_backup_date(udid: str) -> Optional[str]:
 
 
 def known_backup_folder(path: str) -> Path:
-    """Only open backups that live in a backup folder PhoneHarbor knows (this Mac, chosen drives, Finder's)."""
+    """Only open backups that live in a backup folder PhoneExport knows (this Mac, chosen drives, Finder's)."""
     p = Path(path).resolve()
     for _, root in _all_roots():
         try:
@@ -472,4 +479,4 @@ def known_backup_folder(path: str) -> Path:
                 return p
         except OSError:
             continue
-    raise ValueError("That is not a backup folder PhoneHarbor knows about.")
+    raise ValueError("That is not a backup folder PhoneExport knows about.")

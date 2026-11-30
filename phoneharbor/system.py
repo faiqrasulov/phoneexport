@@ -25,16 +25,20 @@ FILE_MANAGER = "Finder" if IS_MAC else "File Explorer"
 
 
 # ---------------------------------------------------------------- folders
-def app_support(home: Path) -> Path:
+# PhoneExport was called PhoneHarbor until version 0.6.0; its folders keep working (see paths.py and backups.py).
+LEGACY_NAME = "PhoneHarbor"
+
+
+def app_support(home: Path, name: str = "PhoneExport") -> Path:
     if IS_WINDOWS:
-        return Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local") / "PhoneHarbor"
-    return home / "Library/Application Support/PhoneHarbor"
+        return Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local") / name
+    return home / "Library/Application Support" / name
 
 
 def log_file(home: Path) -> Path:
     if IS_WINDOWS:
-        return app_support(home) / "PhoneHarbor.log"
-    return home / "Library/Logs/PhoneHarbor.log"
+        return app_support(home) / "PhoneExport.log"
+    return home / "Library/Logs/PhoneExport.log"
 
 
 def apple_backup_folders(home: Path) -> list[Path]:

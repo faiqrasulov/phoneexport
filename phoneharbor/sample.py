@@ -2,7 +2,7 @@
 plus a few photos and attachments, and throws everything else away as it arrives.
 
 Why it takes as long as a full backup: Apple's backup is decided by the iPhone. It sends every file
-and only sends the index (Manifest.db) at the very end, so PhoneHarbor cannot ask for less; it can
+and only sends the index (Manifest.db) at the very end, so PhoneExport cannot ask for less; it can
 only choose what to keep. A sample can be read and exported but NEVER restored onto a phone
 (files are missing on purpose), so it lives in its own folder and is never offered for restore.
 """
@@ -28,7 +28,7 @@ BUDGET_BYTES = 3 * GB  # databases beyond the essentials and sample files stop h
 P = r"(?:^|[/-])"  # device names look like "HomeDomain-Library/..." or ".../Library/..."; match either
 WAL = r"(?:-wal|-shm)?$"
 
-# Always kept: what PhoneHarbor's readers open (Messages, WhatsApp, contacts, calls, notes, calendar,
+# Always kept: what PhoneExport's readers open (Messages, WhatsApp, contacts, calls, notes, calendar,
 # Safari, voicemail, voice memos, reminders, Places, Health) and small settings files.
 ESSENTIAL = [re.compile(x, re.I) for x in (
     P + r"Library/SMS/sms\.db" + WAL,
@@ -118,7 +118,7 @@ def _service_class():
     class RoomyLink(DeviceLink):
         async def get_free_disk_space(self, _message) -> None:
             # Before it starts, the iPhone checks there is room for EVERYTHING it will send. A sample keeps
-            # only a little of it, so answer with a large figure; PhoneHarbor's own guard watches the real
+            # only a little of it, so answer with a large figure; PhoneExport's own guard watches the real
             # free space and stops long before the disk fills.
             self._reported_free_space = 64 * 10**12
             await self.status_response(0, status_dict=self._reported_free_space)
