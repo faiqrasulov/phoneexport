@@ -91,7 +91,7 @@
   var install = osTabs && tabs(osTabs);
   if (install && os === "win") install.show(document.getElementById("os-win"));
 
-  // --- On a phone or tablet: say where PhoneHarbor runs and offer to send the link (that comes first there).
+  // --- On a phone or tablet: say where PhoneExport runs and offer to send the link (that comes first there).
   var box = document.querySelector(".elsewhere");
   if (os === "other" && box) {
     box.hidden = false;
@@ -102,7 +102,7 @@
     document.getElementById("send-link").addEventListener("click", function () {
       var url = location.origin + location.pathname;
       if (navigator.share) {
-        navigator.share({ title: "PhoneHarbor", text: "PhoneHarbor for Mac and Windows", url: url })
+        navigator.share({ title: "PhoneExport", text: "PhoneExport for Mac and Windows", url: url })
           .then(function () { tell("Sent. Open the link on your computer."); }, function () {});
         return;
       }

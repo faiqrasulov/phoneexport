@@ -44,7 +44,7 @@ grad = Image.linear_gradient("L").rotate(90).resize((W, H))
 og = Image.composite(Image.new("RGB", (W, H), "#1f7a8c"), og, grad)
 d = ImageDraw.Draw(og)
 og.paste(icon.resize((96, 96), Image.LANCZOS), (64, 70), icon.resize((96, 96), Image.LANCZOS))
-d.text((64, 196), "PhoneHarbor", font=font(64), fill="white")
+d.text((64, 196), "PhoneExport", font=font(64), fill="white")
 d.text((64, 282), "Everything on your iPhone,", font=font(34, "Semibold"), fill="#e3f1f4")
 d.text((64, 324), "safe on your computer.", font=font(34, "Semibold"), fill="#e3f1f4")
 for i, line in enumerate(("Backups · Photos · Messages · WhatsApp", "Transfer · Contacts · Mac and Windows")):

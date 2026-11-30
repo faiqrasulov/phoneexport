@@ -1,4 +1,4 @@
-"""Real screenshots of PhoneHarbor in demo mode (sample iPhone, sample backup; no real data).
+"""Real screenshots of PhoneExport in demo mode (sample iPhone, sample backup; no real data).
 
 Run the demo first (launch.json 'phoneharbor-demo', port 8890, token devtoken), then:
   /opt/anaconda3/bin/python3 -I tools/capture.py
@@ -53,6 +53,13 @@ with sync_playwright() as p:
     if page.locator("button:has-text('Trust this Mac')").count():
         page.click("button:has-text('Trust this Mac')")
     page.wait_for_selector("text=Back up now", timeout=15000)
+    if "Last backup: today" not in page.inner_text("main"):  # a fresh stand-in home has no backup yet: make the sample one
+        page.click("button:has-text('Back up now')")
+        page.wait_for_timeout(1500)
+        if page.locator("button:has-text('Back up anyway')").count():
+            page.click("button:has-text('Back up anyway')")
+        page.wait_for_selector("text=Last backup: today", timeout=60000)
+        page.wait_for_timeout(1000)
     for btn in page.locator("button:has-text('Close')").all():
         if btn.is_visible():
             btn.click()
@@ -62,12 +69,7 @@ with sync_playwright() as p:
         go(page, name, 2500)
         print(name, "chats/photos:", best_chat(page))
         shot(page, name)
-    for name in ("photos", "backups", "data", "transfer", "apps", "media", "convert"):
+    for name in ("photos", "backups", "data", "transfer", "apps"):
         go(page, name, 2500)
         shot(page, name)
-    go(page, "overview", 1500)
-    page.keyboard.press("Meta+k")
-    page.keyboard.type("wha", delay=60)
-    page.wait_for_timeout(800)
-    shot(page, "search")
     b.close()

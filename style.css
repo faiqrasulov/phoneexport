@@ -83,6 +83,8 @@ h1 { font-size: clamp(36px, 5.6vw, 64px); font-weight: 800; letter-spacing: -.03
 .not-computer .dl-buttons.again .btn.big { text-decoration: underline; }
 .mac-note { display: none; }
 .os-mac .mac-note { display: inline; }
+.win-note { display: none; }
+.os-win .win-note { display: inline; }
 .dl-buttons.again { margin-top: 36px; }
 
 /* task picker */
